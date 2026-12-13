@@ -22,7 +22,7 @@ env:
   # The Docker Hub namespace is not necessarily the login name, so it is spelled
   # out rather than derived from the DOCKER_HUB_USERNAME secret.
   REGISTRY: docker.io
-  IMAGE_NAME: benakaben24/packgw
+  IMAGE_NAME: benakaben24/go-rgw
 
 jobs:
   build:
