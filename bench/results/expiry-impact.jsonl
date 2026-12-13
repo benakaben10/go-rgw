@@ -1,0 +1,2 @@
+{"label":"get-khong-job","mode":"get","bucket":"cam-45d","size":102400,"concurrency":32,"seconds":40.20732275,"ok":5558,"errors":0,"ops_per_s":138.23352613051063,"mb_per_s":14.155113075764287,"p50_ms":97.169,"p90_ms":657.934,"p99_ms":1060.097,"p999_ms":1462.712,"max_ms":1566.894}
+{"label":"get-trong-luc-job","mode":"get","bucket":"cam-45d","size":102400,"concurrency":32,"seconds":40.275066453,"ok":5574,"errors":0,"ops_per_s":138.3982818874978,"mb_per_s":14.171984065279775,"p50_ms":88.1,"p90_ms":648.95,"p99_ms":805.056,"p999_ms":896.878,"max_ms":940.825}

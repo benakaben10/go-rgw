@@ -1,0 +1,15 @@
+[blob.before_append lan 1, chet o lan cham 7] PUT da nhan 200: 17, chua nhan tra loi: 29, gui lai loi: 0, doc lai sai/mat: 0
+[blob.before_append lan 2, chet o lan cham 8] PUT da nhan 200: 13, chua nhan tra loi: 32, gui lai loi: 0, doc lai sai/mat: 0
+[blob.before_append lan 3, chet o lan cham 34] PUT da nhan 200: 59, chua nhan tra loi: 38, gui lai loi: 0, doc lai sai/mat: 0
+[blob.after_append lan 1, chet o lan cham 22] PUT da nhan 200: 55, chua nhan tra loi: 46, gui lai loi: 0, doc lai sai/mat: 0
+[blob.after_append lan 2, chet o lan cham 12] PUT da nhan 200: 30, chua nhan tra loi: 42, gui lai loi: 0, doc lai sai/mat: 0
+[blob.after_append lan 3, chet o lan cham 5] PUT da nhan 200: 1, chua nhan tra loi: 48, gui lai loi: 0, doc lai sai/mat: 0
+[put.after_append lan 1, chet o lan cham 38] PUT da nhan 200: 36, chua nhan tra loi: 27, gui lai loi: 0, doc lai sai/mat: 0
+[put.after_append lan 2, chet o lan cham 36] PUT da nhan 200: 28, chua nhan tra loi: 43, gui lai loi: 0, doc lai sai/mat: 0
+[put.after_append lan 3, chet o lan cham 22] PUT da nhan 200: 1, chua nhan tra loi: 41, gui lai loi: 0, doc lai sai/mat: 0
+[put.after_index lan 1, chet o lan cham 8] PUT da nhan 200: 7, chua nhan tra loi: 43, gui lai loi: 0, doc lai sai/mat: 0
+[put.after_index lan 2, chet o lan cham 9] PUT da nhan 200: 8, chua nhan tra loi: 43, gui lai loi: 0, doc lai sai/mat: 0
+[put.after_index lan 3, chet o lan cham 34] PUT da nhan 200: 33, chua nhan tra loi: 48, gui lai loi: 0, doc lai sai/mat: 0
+rebuild: bucket=cam-45d ngay=20261212 cua_so=197 blob=270 ban_ghi=1122138 crc_sai=0 vung_bo_qua=0 object_index=1050 entry_co_san=1025692 entry_them=96038 xung_dot=0 dry_run=false
+rebuild idx.cam-45d.20261212.cam-041: 21 object, mat sau khi xoa index: 21, doc lai duoc sau rebuild: 21
+M3 DAT: 768 object da xac nhan, khong mat object nao

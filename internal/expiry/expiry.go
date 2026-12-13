@@ -1,0 +1,277 @@
+// Package expiry xoa du lieu qua han theo nguyen nhom: object index va danh sach camera cua
+// ngay, roi blob cua cua so, cuoi cung la khoa manifest. Chi phi ti le voi so blob.
+package expiry
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"packgw/internal/blob"
+	"packgw/internal/config"
+	"packgw/internal/index"
+	"packgw/internal/packstore"
+	"packgw/internal/radosx"
+)
+
+const lockName = "packgw.expiry"
+
+// Job chay trong moi instance; chi instance giu duoc lock tren manifest.<bucket> moi xoa.
+type Job struct {
+	Index    *radosx.Pool
+	Data     *packstore.Pools
+	Buckets  *config.Buckets
+	Instance string
+	Log      *slog.Logger
+	Now      func() time.Time
+	// Interval ghi de chu ky (0: moi gio cho bucket nhom theo gio, moi ngay cho bucket nhom theo ngay).
+	Interval          time.Duration
+	LockTTL           time.Duration
+	DeleteConcurrency int
+	Fail              func(point string)
+}
+
+// Stats la ket qua mot lan chay cho mot bucket.
+type Stats struct {
+	Days, Windows                int
+	IndexObjects, Blobs, Missing int64
+	Duration                     time.Duration
+	Skipped                      bool // instance khac dang giu lock
+}
+
+func (j *Job) now() time.Time {
+	if j.Now != nil {
+		return j.Now()
+	}
+	return time.Now()
+}
+
+func (j *Job) fail(p string) {
+	if j.Fail != nil {
+		j.Fail(p)
+	}
+}
+
+func windowDur(b *config.Bucket) time.Duration {
+	if b.Window == "hour" {
+		return time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// Run lap lich cho moi bucket toi khi ctx bi huy.
+func (j *Job) Run(ctx context.Context) {
+	next := map[string]time.Time{}
+	t := time.NewTicker(time.Minute)
+	if j.Interval > 0 && j.Interval < time.Minute {
+		t.Reset(j.Interval)
+	}
+	defer t.Stop()
+	for {
+		for _, b := range j.Buckets.All() {
+			if j.now().Before(next[b.Name]) {
+				continue
+			}
+			iv := j.Interval
+			if iv == 0 {
+				iv = windowDur(b)
+			}
+			st, err := j.RunBucket(ctx, b)
+			if err != nil {
+				j.Log.Error("job het han loi", "bucket", b.Name, "err", err)
+				next[b.Name] = j.now().Add(time.Minute)
+				continue
+			}
+			next[b.Name] = j.now().Add(iv)
+			if !st.Skipped && (st.Days > 0 || st.Windows > 0) {
+				j.Log.Info("job het han xong", "bucket", b.Name, "ngay", st.Days, "cua_so", st.Windows,
+					"object_index", st.IndexObjects, "blob", st.Blobs, "khong_ton_tai", st.Missing, "thoi_gian", st.Duration)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+type window struct {
+	key string
+	w   string
+	sv  index.SeqValue
+	ins string
+}
+
+// RunBucket chay mot lan cho mot bucket.
+func (j *Job) RunBucket(parent context.Context, b *config.Bucket) (Stats, error) {
+	start := time.Now()
+	var st Stats
+	ttl := j.LockTTL
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	man := index.ManifestName(b.Name)
+	err := j.Index.LockExclusive(parent, man, lockName, j.Instance, "expiry", ttl)
+	if errors.Is(err, radosx.ErrBusy) {
+		st.Skipped = true
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	go func() { // gia han lock; mat lock thi dung ngay
+		tk := time.NewTicker(ttl / 3)
+		defer tk.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tk.C:
+				if err := j.Index.LockExclusive(ctx, man, lockName, j.Instance, "expiry", ttl); err != nil {
+					j.Log.Error("mat lock job het han", "bucket", b.Name, "err", err)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	defer j.Index.Unlock(context.Background(), man, lockName, j.Instance)
+
+	// Moc: hien tai tru N ngay, tru them mot cua so lam dem. Rule hien tai cua bucket.
+	cutoff := j.now().Add(-b.Retention() - windowDur(b))
+	var days []string
+	var wins []window
+	after := ""
+	for {
+		n := 0
+		err := j.Index.OmapList(ctx, man, after, "", 1000, func(k string, v []byte) {
+			n++
+			after = k
+			if d, ok := strings.CutPrefix(k, index.DayPrefix); ok {
+				// Entry cua ngay D co mtime toi da D+2 ngay (ngay trong key lech <= 1 ngay so voi luc ghi).
+				if t, err := time.ParseInLocation("20060102", d, time.UTC); err == nil && !t.Add(48*time.Hour).After(cutoff) {
+					days = append(days, d)
+				}
+				return
+			}
+			w, ins, ok := index.ParseWindowKey(k)
+			if !ok {
+				return
+			}
+			_, wend, err := blob.WindowRange(w)
+			sv, err2 := index.UnmarshalSeq(v)
+			if err == nil && err2 == nil && !wend.After(cutoff) {
+				wins = append(wins, window{key: k, w: w, sv: sv, ins: ins})
+			}
+		})
+		if err != nil {
+			return st, err
+		}
+		if n < 1000 {
+			break
+		}
+	}
+	if len(days) == 0 && len(wins) == 0 {
+		st.Duration = time.Since(start)
+		return st, nil
+	}
+	conc := j.DeleteConcurrency
+	if conc <= 0 {
+		conc = 32
+	}
+	var idxN, blobN, missN atomic.Int64
+	del := func(g *errgroup.Group, gctx context.Context, p *radosx.Pool, oid string, ctr *atomic.Int64) {
+		g.Go(func() error {
+			err := p.Remove(gctx, oid)
+			switch {
+			case err == nil:
+				ctr.Add(1)
+			case errors.Is(err, radosx.ErrNotFound): // lam lai sau khi chet giua chung
+				missN.Add(1)
+			default:
+				return fmt.Errorf("xoa %s: %w", oid, err)
+			}
+			return nil
+		})
+	}
+
+	// 1. Object index va danh sach camera cua cac ngay qua han.
+	for _, d := range days {
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(conc)
+		cams := index.CamsName(b.Name, d)
+		start := ""
+		for {
+			n := 0
+			err := j.Index.OmapList(ctx, cams, start, "", 1000, func(cam string, _ []byte) {
+				n++
+				start = cam
+				del(g, gctx, j.Index, index.ObjectName(b.Name, d, cam), &idxN)
+			})
+			if errors.Is(err, radosx.ErrNotFound) {
+				break
+			}
+			if err != nil {
+				g.Wait()
+				return st, err
+			}
+			if n < 1000 {
+				break
+			}
+		}
+		if err := g.Wait(); err != nil {
+			return st, err
+		}
+		if err := j.Index.Remove(ctx, cams); err != nil && !errors.Is(err, radosx.ErrNotFound) {
+			return st, err
+		}
+	}
+	j.fail("expiry.after_index")
+
+	// 2. Blob cua cac cua so qua han: suy ten tu seq 0 toi seq cuoi trong manifest.
+	if len(wins) > 0 {
+		pool, _, err := j.Data.Get(ctx, b.DataPool)
+		if err != nil {
+			return st, err
+		}
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(conc)
+		for _, w := range wins {
+			for seq := uint32(0); seq <= w.sv.Seq; seq++ {
+				del(g, gctx, pool, blob.Name(b.Name, w.w, w.ins, seq), &blobN)
+			}
+		}
+		if err := g.Wait(); err != nil {
+			return st, err
+		}
+	}
+	j.fail("expiry.after_blobs")
+
+	// 3. Khoa manifest, sau cung.
+	var keys []string
+	for _, d := range days {
+		keys = append(keys, index.DayKey(d))
+	}
+	for _, w := range wins {
+		keys = append(keys, w.key)
+	}
+	for i := 0; i < len(keys); i += 500 {
+		e := min(i+500, len(keys))
+		if err := j.Index.OmapRemove(ctx, man, keys[i:e]); err != nil {
+			return st, err
+		}
+	}
+	st.Days, st.Windows = len(days), len(wins)
+	st.IndexObjects, st.Blobs, st.Missing = idxN.Load(), blobN.Load(), missN.Load()
+	st.Duration = time.Since(start)
+	return st, nil
+}

@@ -1,0 +1,249 @@
+// Package config nap cau hinh gateway. Phan buckets nap lai duoc khi file doi, khong can
+// khoi dong lai; cac phan khac chi doc luc khoi dong.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"packgw/internal/keyparse"
+)
+
+// Config la toan bo cau hinh.
+type Config struct {
+	Listen     string        `yaml:"listen"`
+	InstanceID string        `yaml:"instance_id"` // rong (nen de rong): hostname-thoidiem-ngaunhien, moi lan chay mot ID
+	Backend    string        `yaml:"backend"`     // "rados" hoac "memory" (chi dev/test)
+	Rados      Rados         `yaml:"rados"`
+	RGW        RGW           `yaml:"rgw"`
+	Limits     Limits        `yaml:"limits"`
+	Blob       BlobParams    `yaml:"blob"`
+	Expiry     Expiry        `yaml:"expiry"`
+	ClockSkew  time.Duration `yaml:"clock_skew"`
+	Buckets    []Bucket      `yaml:"buckets"`
+}
+
+type Rados struct {
+	ConfFile  string `yaml:"conf"`
+	User      string `yaml:"user"`
+	Keyring   string `yaml:"keyring"`
+	IndexPool string `yaml:"index_pool"`
+	// BalanceReads doc blob tu bat ky ban sao nao tren pool replica (EC luon doc qua primary).
+	BalanceReads *bool         `yaml:"balance_reads"`
+	MaxOps       int           `yaml:"max_ops"`
+	OpTimeout    time.Duration `yaml:"op_timeout"`
+	RWContexts   int           `yaml:"rw_contexts"`
+}
+
+type RGW struct {
+	Endpoint       string `yaml:"endpoint"`
+	AdminAccessKey string `yaml:"admin_access_key"`
+	// Secret cua tai khoan admin doc tu bien moi truong PACKGW_RGW_ADMIN_SECRET_KEY, khong nam trong file.
+	adminSecretKey string
+	CacheTTL       time.Duration `yaml:"cache_ttl"`
+	NegativeTTL    time.Duration `yaml:"negative_cache_ttl"`
+	Timeout        time.Duration `yaml:"timeout"`
+}
+
+// AdminSecretKey tra secret cua tai khoan admin (tu bien moi truong).
+func (r RGW) AdminSecretKey() string { return r.adminSecretKey }
+
+// BlobParams dieu chinh duong ghi theo lo.
+type BlobParams struct {
+	BatchWait  time.Duration `yaml:"batch_wait"`
+	BatchBytes int           `yaml:"batch_bytes"`
+	MaxBlob    uint64        `yaml:"max_blob"`
+	Lanes      int           `yaml:"lanes"`
+}
+
+// Expiry cau hinh job het han.
+type Expiry struct {
+	Enabled           bool          `yaml:"enabled"`
+	Interval          time.Duration `yaml:"interval"` // 0: moi gio (bucket theo gio) / moi ngay (theo ngay)
+	LockTTL           time.Duration `yaml:"lock_ttl"`
+	DeleteConcurrency int           `yaml:"delete_concurrency"`
+}
+
+type Limits struct {
+	MaxObjectSize   int64 `yaml:"max_object_size"`
+	MaxInflightPuts int   `yaml:"max_inflight_puts"`
+}
+
+// Bucket la rule cua mot bucket camera.
+type Bucket struct {
+	Name          string `yaml:"bucket"`
+	RetentionDays int    `yaml:"retention_days"`
+	Window        string `yaml:"window"` // hour | day
+	DataPool      string `yaml:"data_pool"`
+	KeyPattern    string `yaml:"key_pattern"`
+	Dedupe        string `yaml:"dedupe"` // check | trust
+	// MaxBlobMiB ghi de blob.max_blob cho bucket nay (0: dung gia tri chung, mac dinh 64 MiB).
+	MaxBlobMiB int       `yaml:"max_blob_mib"`
+	Cutover    time.Time `yaml:"cutover"`
+
+	Pattern *keyparse.Pattern `yaml:"-"`
+}
+
+// Retention tra thoi gian luu N ngay.
+func (b *Bucket) Retention() time.Duration { return time.Duration(b.RetentionDays) * 24 * time.Hour }
+
+// BeforeCutover cho biet key co thoi diem truoc moc chuyen doi T (du lieu cu o RGW).
+func (b *Bucket) BeforeCutover(t time.Time) bool { return !b.Cutover.IsZero() && t.Before(b.Cutover) }
+
+// Load doc va kiem tra file cau hinh.
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{
+		Listen: ":8080", Backend: "rados", ClockSkew: 15 * time.Minute,
+		Rados:  Rados{User: "packgw", IndexPool: "pack.index", MaxOps: 256, OpTimeout: 30 * time.Second, RWContexts: 16},
+		Blob:   BlobParams{BatchWait: 2 * time.Millisecond, BatchBytes: 1 << 20, MaxBlob: 64 << 20, Lanes: 4},
+		Expiry: Expiry{Enabled: true, LockTTL: 2 * time.Minute, DeleteConcurrency: 32},
+		RGW:    RGW{CacheTTL: 60 * time.Second, NegativeTTL: 10 * time.Second, Timeout: 5 * time.Second},
+		Limits: Limits{MaxObjectSize: 4 << 20, MaxInflightPuts: 256},
+	}
+	dec := yaml.NewDecoder(bytesReader(raw))
+	dec.KnownFields(true)
+	if err := dec.Decode(c); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	c.RGW.adminSecretKey = os.Getenv("PACKGW_RGW_ADMIN_SECRET_KEY")
+	if v := os.Getenv("PACKGW_RGW_ADMIN_ACCESS_KEY"); v != "" {
+		c.RGW.AdminAccessKey = v
+	}
+	if c.InstanceID == "" {
+		h, _ := os.Hostname()
+		// Moi lan chay mot ID moi: hai tien trinh (ke ca khoi dong lai ngay sau khi chet) khong
+		// bao gio dung chung ten blob hay khoa manifest.
+		c.InstanceID = fmt.Sprintf("%s-%x-%04x", h, time.Now().UnixNano(), rand.Uint32()&0xffff)
+	}
+	if err := c.validate(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	return c, nil
+}
+
+func (c *Config) validate() error {
+	if c.Backend != "rados" && c.Backend != "memory" {
+		return fmt.Errorf("backend %q khong hop le", c.Backend)
+	}
+	if c.RGW.Endpoint == "" || c.RGW.AdminAccessKey == "" || c.RGW.adminSecretKey == "" {
+		return errors.New("thieu rgw.endpoint, rgw.admin_access_key hoac bien PACKGW_RGW_ADMIN_SECRET_KEY")
+	}
+	if c.Limits.MaxObjectSize <= 0 || c.Limits.MaxInflightPuts <= 0 {
+		return errors.New("limits phai duong")
+	}
+	return validateBuckets(c.Buckets)
+}
+
+func validateBuckets(bs []Bucket) error {
+	seen := map[string]bool{}
+	for i := range bs {
+		b := &bs[i]
+		switch {
+		case b.Name == "":
+			return fmt.Errorf("bucket #%d thieu ten", i)
+		case seen[b.Name]:
+			return fmt.Errorf("bucket %s khai bao hai lan", b.Name)
+		case b.RetentionDays <= 0:
+			return fmt.Errorf("bucket %s: retention_days phai > 0", b.Name)
+		case b.Window != "hour" && b.Window != "day":
+			return fmt.Errorf("bucket %s: window phai la hour hoac day", b.Name)
+		case b.DataPool == "":
+			return fmt.Errorf("bucket %s: thieu data_pool", b.Name)
+		}
+		if b.Dedupe == "" {
+			b.Dedupe = "check"
+		}
+		if b.Dedupe != "check" && b.Dedupe != "trust" {
+			return fmt.Errorf("bucket %s: dedupe phai la check hoac trust", b.Name)
+		}
+		p, err := keyparse.Compile(b.KeyPattern)
+		if err != nil {
+			return fmt.Errorf("bucket %s: %w", b.Name, err)
+		}
+		b.Pattern = p
+		seen[b.Name] = true
+	}
+	return nil
+}
+
+// Buckets la tap rule bucket hien hanh, thay the nguyen khoi khi nap lai.
+type Buckets struct {
+	cur atomic.Pointer[map[string]*Bucket]
+}
+
+func NewBuckets(bs []Bucket) *Buckets {
+	b := &Buckets{}
+	b.set(bs)
+	return b
+}
+
+func (b *Buckets) set(bs []Bucket) {
+	m := make(map[string]*Bucket, len(bs))
+	for i := range bs {
+		m[bs[i].Name] = &bs[i]
+	}
+	b.cur.Store(&m)
+}
+
+// Get tra rule cua bucket, nil neu bucket khong do gateway phuc vu.
+func (b *Buckets) Get(name string) *Bucket { return (*b.cur.Load())[name] }
+
+// All tra danh sach rule hien hanh.
+func (b *Buckets) All() []*Bucket {
+	m := *b.cur.Load()
+	out := make([]*Bucket, 0, len(m))
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
+}
+
+// Watch kiem file moi chu ky; khi file doi va hop le thi thay rule bucket. File loi thi giu rule cu.
+func (b *Buckets) Watch(path string, every time.Duration, log *slog.Logger, stop <-chan struct{}) {
+	var last time.Time
+	if st, err := os.Stat(path); err == nil {
+		last = st.ModTime()
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		st, err := os.Stat(path)
+		if err != nil || !st.ModTime().After(last) {
+			continue
+		}
+		last = st.ModTime()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			log.Error("doc lai cau hinh that bai", "err", err)
+			continue
+		}
+		var c struct {
+			Buckets []Bucket `yaml:"buckets"`
+		}
+		if err := yaml.Unmarshal(raw, &c); err == nil {
+			err = validateBuckets(c.Buckets)
+		}
+		if err != nil {
+			log.Error("cau hinh bucket moi khong hop le, giu rule cu", "err", err)
+			continue
+		}
+		b.set(c.Buckets)
+		log.Info("da nap lai rule bucket", "so_bucket", len(c.Buckets))
+	}
+}

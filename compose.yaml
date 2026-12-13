@@ -1,0 +1,64 @@
+name: go-rgw
+networks:
+  default:
+    name: go-rgw
+    ipam:
+      config: [{subnet: 172.31.88.0/24}]
+volumes:
+  ceph-data: {}
+  ceph-etc: {}
+  ceph-export: {}
+  gomod: {external: true, name: go-rgw-gomod}
+  gocache: {external: true, name: go-rgw-gocache}
+services:
+  ceph:
+    image: quay.io/ceph/ceph:v19.2.7
+    hostname: ceph
+    networks: {default: {ipv4_address: 172.31.88.10}}
+    entrypoint: ["/bin/bash", "/cluster/start.sh"]
+    privileged: true          # OSD mo truc tiep block device gia lap (gioi han HDD dat bang iocost, xem disks.sh)
+    volumes:
+      - /dev:/dev
+      - ./dev/cluster:/cluster:ro
+      - ceph-data:/var/lib/ceph
+      - ceph-etc:/etc/ceph
+      - ceph-export:/export
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 5s
+      retries: 120
+  dev:
+    image: go-rgw/dev:latest
+    build: {context: build, dockerfile: dev.Dockerfile}
+    depends_on: {ceph: {condition: service_healthy}}
+    working_dir: /src
+    command: ["sleep", "infinity"]
+    environment:
+      CEPH_CONF: /etc/ceph/ceph.conf
+      CEPH_KEYRING: /etc/ceph/ceph.client.packgw.keyring
+      CEPH_USER: packgw
+      RGW_ENDPOINT: http://ceph:8000
+      GOMODCACHE: /go/pkg/mod
+    volumes:
+      - ./:/src
+      - ceph-export:/etc/ceph:ro
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+  packgw:
+    image: go-rgw/packgw:dev
+    build: {context: ., dockerfile: build/Dockerfile}
+    depends_on: {ceph: {condition: service_healthy}}
+    deploy: {replicas: 3}
+    command: ["-config", "/etc/packgw/packgw.yaml", "-debug"]
+    environment:
+      PACKGW_RGW_ADMIN_SECRET_KEY: devpackgwreadersecret000000000000000001   # chi dev
+    volumes:
+      - ./deploy/dev/packgw.yaml:/etc/packgw/packgw.yaml:ro
+      - ceph-export:/etc/ceph:ro
+  haproxy:
+    image: haproxy:3.2
+    depends_on: [packgw]
+    ports: ["127.0.0.1:18080:8080"]
+    volumes:
+      - ./deploy/dev/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./deploy/dev/buckets.map:/usr/local/etc/haproxy/buckets.map:ro

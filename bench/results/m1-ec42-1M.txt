@@ -1,0 +1,16 @@
+ghi 1000000 object (1024-8192 byte, 1000 camera, 512 dong thoi) vao cam-45d (pack.data.ec42), instance bench-1797104848
+  100000 object, 2388 obj/s
+  200000 object, 2462 obj/s
+  300000 object, 2467 obj/s
+  400000 object, 2483 obj/s
+  500000 object, 2482 obj/s
+  600000 object, 2491 obj/s
+  700000 object, 2501 obj/s
+  800000 object, 2509 obj/s
+  900000 object, 2512 obj/s
+  1000000 object, 2530 obj/s
+ghi xong: 1000000 object, 4607.3 MB data trong 6m35.272s: 2530 obj/s, 11.7 MB/s; tre PUT p50 196.33ms p99 339.659ms max 511.675ms
+quet: 76 blob (lon nhat 64.0 MiB, can le 16384), 1000000 ban ghi, crc sai 0, vung khong doc duoc 0, 30.7 MB/s; byte blob / byte data = 1.0520
+GET mau: 20000 dung, 0 sai, 217 obj/s (32 dong thoi), tre p50 55.139ms p99 830.834ms
+M1 DAT
+EXIT=0

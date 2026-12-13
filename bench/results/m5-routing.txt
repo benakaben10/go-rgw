@@ -1,0 +1,11 @@
+ok bucket bat goi: PUT 100 KB (SDK mac dinh, co checksum)
+ok bucket bat goi: GET dung noi dung
+ok bucket bat goi: LIST tra NotImplemented (theo thiet ke)
+ok bucket thuong: PUT
+ok bucket thuong: GET
+ok bucket thuong: LIST
+ok bucket thuong: multipart upload
+ok bucket thuong: DELETE
+ok bucket thuong: DELETE object multipart
+ok ListBuckets (khong co bucket -> RGW)
+0 loi

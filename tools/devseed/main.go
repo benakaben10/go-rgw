@@ -1,0 +1,42 @@
+// devseed tao bucket camera tren RGW cua cum dev (chu bucket: cam-owner). Chi dung cho dev.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+)
+
+func main() {
+	endpoint := os.Getenv("RGW_ENDPOINT")
+	c := s3.New(s3.Options{
+		BaseEndpoint: aws.String(endpoint), UsePathStyle: true, Region: "default",
+		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			return aws.Credentials{AccessKeyID: "DEVCAMOWNER000000001", SecretAccessKey: "devcamownersecret00000000000000000000001"}, nil
+		}),
+	})
+	// rgw-ec, rgw-r3: bucket RGW thuan de benchmark so sanh (du lieu EC 4+2 / replica 3 tren hdd).
+	placement := map[string]string{"rgw-r3": "default:rep3", "cam-45d-r3": "default:rep3", "cam-45d-r3s": "default:rep3"}
+	for _, b := range []string{"cam-45d", "cam-7d", "cam-45d-r3", "cam-45d-trust", "cam-45d-r3s", "cam-45d-s", "cam-45d-b", "rgw-ec-b", "cam-45d-su", "plain-bucket", "rgw-ec", "rgw-r3", "rgw-lc-ec"} {
+		in := &s3.CreateBucketInput{Bucket: aws.String(b)}
+		if p, ok := placement[b]; ok {
+			in.CreateBucketConfiguration = &types.CreateBucketConfiguration{LocationConstraint: types.BucketLocationConstraint(p)}
+		}
+		_, err := c.CreateBucket(context.Background(), in)
+		var ae smithy.APIError
+		if errors.As(err, &ae) && (ae.ErrorCode() == "BucketAlreadyOwnedByYou" || ae.ErrorCode() == "BucketAlreadyExists") {
+			err = nil
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tao bucket %s: %v\n", b, err)
+			os.Exit(1)
+		}
+		fmt.Println("bucket san sang:", b)
+	}
+}

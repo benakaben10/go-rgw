@@ -1,0 +1,5 @@
+   unsigned-trailer crc dung    rgw=200                          gw=200 
+XX unsigned-trailer crc sai     rgw=200                          gw=400 BadDigest
+   signed chunk dung            rgw=200                          gw=200 
+   signed chunk chu ky sai      rgw=400 XAmzContentSHA256Mismatch gw=400 XAmzContentSHA256Mismatch
+1/4 khac nhau

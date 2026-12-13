@@ -1,0 +1,79 @@
+# Cau hinh dev. Secret admin RGW lay tu bien PACKGW_RGW_ADMIN_SECRET_KEY.
+listen: ":8080"
+backend: rados
+rados:
+  conf: /etc/ceph/ceph.conf
+  user: packgw
+  keyring: /etc/ceph/ceph.client.packgw.keyring
+  index_pool: pack.index
+  # doc blob tu bat ky ban sao nao tren pool replica (mac dinh true; EC luon doc qua primary)
+  balance_reads: true
+  max_ops: 256
+  op_timeout: 30s
+rgw:
+  endpoint: http://ceph:8000
+  admin_access_key: DEVPACKGWREADER00001
+  cache_ttl: 60s
+  negative_cache_ttl: 10s
+limits:
+  max_object_size: 4194304
+  max_inflight_puts: 64
+clock_skew: 15m
+buckets:
+  - bucket: cam-45d
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64   # stripe_unit 64 KiB (cau hinh khuyen nghi)
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    cutover: 2026-12-01T00:00:00Z
+  - bucket: cam-7d
+    retention_days: 7
+    window: hour
+    data_pool: pack.data.ec42
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: cam-45d-r3        # giong cam-45d nhung du lieu tren replica 3 (de so EC 4+2 va replica 3)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: cam-45d-trust     # giong cam-45d nhung tin key duy nhat (bo buoc doc index), de chon che do chong ghi de
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: trust
+  - bucket: cam-45d-r3s       # giong cam-45d-r3 nhung blob 16 MiB: thu giam do lech tai khi doc tren replica 3
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: cam-45d-s         # giong cam-45d (EC 4+2) nhung blob 16 MiB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: cam-45d-b         # giong cam-45d (EC 4+2, blob 64 MiB), ghi sau khi nang bluestore_max_blob_size_hdd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: cam-10m           # do so object RADOS va dung luong index cho 10 trieu object (tools/packbench)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: cam-45d-su        # cau hinh khuyen nghi cho bucket EC moi: pool stripe_unit 64 KiB (docs/RESULTS.md)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
