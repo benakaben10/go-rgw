@@ -18,3 +18,18 @@ chạy song song với RGW gốc sau HAProxy. Ceph 19.2.7, Go 1.27, mọi thao t
     make ceph-src         # (tuỳ chọn) mã nguồn Ceph v19.2.7 vào third_party/
 
 Key và mật khẩu trong `compose.yaml`, `dev/cluster/start.sh`, `deploy/dev/` là giá trị cố định chỉ dùng cho cụm dev.
+
+## Image Docker Hub
+
+Workflow `.github/workflows/docker.yml` chạy trên runner amd64 (`ubuntu-24.04`) mỗi lần push vào `main`, tag `v*` hoặc pull request:
+
+1. `go vet` (cả code `integration`) và unit test chạy trong stage build Ceph 19.2.7 (`--target test`), nên CI biên dịch với đúng librados của image.
+2. Build image `benakaben24/packgw` cho `linux/amd64` và push với tag `latest`, `main`, `sha-…`, `vX.Y.Z`. Pull request chỉ build, không push.
+3. Chạy thử: `packgw` phải báo lỗi khi thiếu `packgw.yaml`, công cụ dựng lại index `packgw-rebuild` phải có trong image.
+
+Cần environment `prod` (hoặc secret cấp repo/org) chứa `DOCKER_HUB_USERNAME` và `DOCKER_HUB_PAT` (quyền Read & Write).
+
+```bash
+docker run --rm --network host -v /etc/ceph:/etc/ceph:ro -v $PWD/packgw.yaml:/etc/packgw/packgw.yaml:ro \
+  --env-file rgw-reader.env benakaben24/packgw:latest
+```
