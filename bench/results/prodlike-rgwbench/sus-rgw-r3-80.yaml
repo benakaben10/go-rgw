@@ -1,0 +1,16 @@
+name: sus-rgw-r3-80
+targets:
+  - {name: t, endpoint: "http://haproxy:8080", bucket: rgw-big-r3, access_key_env: RGW_ACCESS_KEY, secret_key_env: RGW_SECRET_KEY, create_bucket: false, cleanup: false}
+workload: {key_pattern: "cam-{camera}/{ts}/{rand}.ts", cameras: 1000, size: {min: 2000000, max: 4000000}, verify: false}
+phases:
+  - {name: p1, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p2, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p3, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p4, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p5, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p6, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p7, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p8, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p9, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+  - {name: p10, duration: 60s, concurrency: 64, rate: 14.65, mix: {put: 100}}
+safety: {max_error_rate: 0.05, min_ops: 50, max_concurrency: 64, max_phase_seconds: 1800, report_interval: 60s, request_timeout: 5m}

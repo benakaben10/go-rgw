@@ -3,6 +3,18 @@
 Ngày đo: 2026-12-12. Thiết kế: `docs/DESIGN-poc-blob-ceph.md` (bản C, định dạng lưu trữ) và `docs/DESIGN-go-gateway.md` (bản Go).
 Số liệu thô: `bench/results/`. Mọi số đo trên **cụm thử 1 máy dev**, không phải cụm thật; dùng để so sánh tương đối gateway với RGW trên cùng phần cứng.
 
+## Đo lại trên cụm giả lập prod (2026-12-15)
+
+Các số dưới đây đo trên cụm dev **cũ** (HDD giả lập 4 ms đọc / 1 ms ghi, DB/WAL trên NVMe, failure domain `osd`, RGW cấu hình mặc định).
+Ngày 2026-12-15 cụm dev được dựng lại giống prod (DB/WAL trên HDD, trễ 9 ms, 165 IOPS, 266 MiB/s, 6 host ảo, failure domain `host`,
+cấu hình RGW/OSD của prod) và mọi kịch bản được chạy lại, thêm tải camera thật 2–4 MB/30 s: **`docs/REPORT-prodlike.md`**
+(số liệu `bench/results/prodlike-*`, chạy lại bằng `bench/run-prodlike-all.sh`). Kết luận thay đổi chính:
+
+- PUT 100 KB: gateway ≈ RGW (EC: 218 so với 200 object/s; replica 3: 208 so với 235), không còn gấp 2,4–3,5 lần (phần lớn vì RGW prod dùng 257 shard index); gateway vẫn ghi ít hơn ~3 lần IO HDD mỗi object.
+- GET nguội: replica 3 blob 16 MiB vẫn tốt hơn RGW (p99 −35%); EC 4+2 su64 nay **chậm hơn** RGW (p99 +72%) vì đọc nguyên stripe 256 KiB.
+- Hết hạn 50.000 × 100 KB: 0,97 s so với 632 s (lifecycle prod, replica 3); object 3 MB: 1,7 s so với 86 s cho 5.000 object.
+- Object 2–4 MB: gateway ≈ RGW về MB/s; EC 4+2 ghi gấp 2,1–2,7 lần replica 3; tải cố định 80% chạy 10 phút không tích hàng đợi.
+
 ## Cụm thử
 
 | Thành phần | Cấu hình |

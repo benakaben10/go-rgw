@@ -16,7 +16,7 @@ rgw:
   cache_ttl: 60s
   negative_cache_ttl: 10s
 limits:
-  max_object_size: 4194304
+  max_object_size: 8388608     # camera that ghi 2-4 MB/object; 4 MiB (mac dinh) se tu choi object > 4 MiB. RAM toi da ~ max_inflight_puts x 8 MiB = 512 MiB
   max_inflight_puts: 64
 clock_skew: 15m
 buckets:
@@ -77,3 +77,16 @@ buckets:
     data_pool: pack.data.ec42su64
     key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
     dedupe: check
+  - bucket: cam-big-su        # tai camera that (object 2-4 MB), EC 4+2 stripe_unit 64 KiB (docs/REPORT-prodlike.md)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: cam-big-r3        # tai camera that (object 2-4 MB), replica 3, blob 16 MiB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16

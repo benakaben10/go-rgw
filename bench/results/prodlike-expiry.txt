@@ -1,0 +1,56 @@
+== 2026-12-15T18:26:15Z gateway, EC 4+2 su64, 50000 x 100 KB
+[18:26:16] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[18:26:16] host free: 181G
+[18:26:18] == exp-gw-100k: sudo docker compose exec -T dev /tmp/expirybench -pool pack.data.ec42su64 -n 50000 -size 102400 -c 64
+ghi 50000 object 102400 byte vao exp1797359179 (pack.data.ec42su64) trong 3m46.286s (221 obj/s); object RADOS: 90 blob + 200 object index (+ cams, manifest)
+job het han: 965ms, xoa 90 blob + 200 object index (1 ngay, 4 cua so); con lai 0 blob, 0 object index
+RESULT gw pool=pack.data.ec42su64 n=50000 write_s=226.3 expiry_s=0.965 rados_objects=290
+[18:30:08] -- nghi 30s
+{"tag": "exp-gw-100k", "hdd_w_bytes": 9234956288, "hdd_w_ios": 123792, "hdd_r_bytes": 1282048, "hdd_r_ios": 113, "fast_w_bytes": 378560512, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 351846400, "write_big": 34182, "write_small": 0, "txc_commit_ms_avg": 132.63947064662867, "op_w_ms_avg": 152.93863028665965, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 128.9, "osdperf_commit_ms_p95": 142, "osdperf_commit_ms_max": 149, "run_s": 226.6, "hdd_util_avg": 90.2, "hdd_util_max": 90.4, "per_min": [{"util": 89.5, "w_mbs": 39.7, "s": 61}, {"util": 90.8, "w_mbs": 40.7, "s": 61}, {"util": 90.1, "w_mbs": 41.2, "s": 61}, {"util": 90.6, "w_mbs": 41.2, "s": 44}], "iocost_busy_avg": 27.4, "iocost_busy_max": 27.6, "iocost_busy_per_min": [26.2, 28.4, 27.9, 27.2]}
+== anh huong job gateway len GET nguoi (cam-45d)
+ghi 50000 object 102400 byte vao exp1797359440 (pack.data.ec42su64) trong 3m49.804s (218 obj/s); object RADOS: 88 blob + 200 object index (+ cams, manifest)
+ghi xong, cho /tmp/go-expire
+job het han: 2.252s, xoa 88 blob + 200 object index (1 ngay, 4 cua so); con lai 0 blob, 0 object index
+RESULT gw pool=pack.data.ec42su64 n=50000 write_s=229.8 expiry_s=2.252 rados_objects=288
+== 2026-12-15T18:36:28Z RGW lifecycle, replica 3 (nhu prod), 50000 x 100 KB
+[18:37:15] RGW: ghi 50000 object 102400 byte vao rgw-lc-r3 (c=64)
+{"label":"exp-rgw-r3-100k-put","mode":"put","bucket":"rgw-lc-r3","size":102400,"concurrency":64,"seconds":211.61891455,"ok":50063,"errors":0,"ops_per_s":236.5714808927036,"mb_per_s":24.22491964341285,"p50_ms":269.028,"p90_ms":321.907,"p99_ms":374.415,"p999_ms":449.634,"max_ms":624.824}
+truoc: data_objects=50063 s3_objects=50063
+[18:41:05] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[18:41:05] host free: 163G
+[18:41:07] == exp-rgw-r3-100k: lcloop
+lifecycle RGW: 632.1 s qua 1 lan lc process; sau: data_objects=0 s3_objects=0
+RESULT rgw bucket=rgw-lc-r3 pool=rgw.data.rep3 size=102400 n=50000 expiry_s=632.099
+[18:51:40] -- nghi 30s
+{"tag": "exp-rgw-r3-100k", "hdd_w_bytes": 493498368, "hdd_w_ios": 171556, "hdd_r_bytes": 1196953600, "hdd_r_ios": 23378, "fast_w_bytes": 1381675008, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 316063744, "write_big": 0, "write_small": 0, "txc_commit_ms_avg": 78.92320181435495, "op_w_ms_avg": 0.0, "op_r_ms_avg": 16.49052585178059, "osdperf_commit_ms_avg": 73.8, "osdperf_commit_ms_p95": 87, "osdperf_commit_ms_max": 138, "run_s": 629.3, "hdd_util_avg": 50.9, "hdd_util_max": 55.4, "per_min": [{"util": 34.4, "w_mbs": 0.5, "s": 61}, {"util": 67.2, "w_mbs": 0.6, "s": 61}, {"util": 42.2, "w_mbs": 0.6, "s": 61}, {"util": 40.7, "w_mbs": 0.6, "s": 61}, {"util": 38.6, "w_mbs": 0.6, "s": 61}, {"util": 40.1, "w_mbs": 0.6, "s": 61}, {"util": 43.5, "w_mbs": 0.6, "s": 61}, {"util": 77.9, "w_mbs": 1.4, "s": 61}, {"util": 77.4, "w_mbs": 1.4, "s": 61}, {"util": 66.0, "w_mbs": 1.2, "s": 61}, {"util": 0.0, "w_mbs": 0.0, "s": 22}], "iocost_busy_avg": 16.6, "iocost_busy_max": 20.3, "iocost_busy_per_min": [8.7, 43.2, 12.0, 11.4, 11.1, 11.3, 12.0, 22.3, 22.1, 19.3, 0.0]}
+== 2026-12-15T20:41:36Z gateway, EC 4+2 su64, 5000 x 3 MB
+[20:41:36] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[20:41:36] host free: 211G
+[20:41:38] == exp-gw-3m: sudo docker compose exec -T dev /tmp/expirybench -pool pack.data.ec42su64 -n 5000 -size 3000000 -c 64
+ghi 5000 object 3000000 byte vao exp1797367299 (pack.data.ec42su64) trong 4m7.365s (20 obj/s); object RADOS: 240 blob + 200 object index (+ cams, manifest)
+job het han: 1.74s, xoa 240 blob + 200 object index (1 ngay, 4 cua so); con lai 0 blob, 0 object index
+RESULT gw pool=pack.data.ec42su64 n=5000 write_s=247.4 expiry_s=1.740 rados_objects=440
+[20:45:48] -- nghi 30s
+{"tag": "exp-gw-3m", "hdd_w_bytes": 24147238912, "hdd_w_ios": 144073, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 131256320, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 482598912, "write_big": 30000, "write_small": 0, "txc_commit_ms_avg": 154.7286080128424, "op_w_ms_avg": 190.33729930511768, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 151.4, "osdperf_commit_ms_p95": 164, "osdperf_commit_ms_max": 169, "run_s": 248.7, "hdd_util_avg": 91.3, "hdd_util_max": 91.4, "per_min": [{"util": 90.4, "w_mbs": 99.1, "s": 61}, {"util": 91.9, "w_mbs": 98.1, "s": 61}, {"util": 91.7, "w_mbs": 97.2, "s": 61}, {"util": 91.7, "w_mbs": 95.2, "s": 61}, {"util": 83.8, "w_mbs": 78.0, "s": 6}], "iocost_busy_avg": 28.0, "iocost_busy_max": 28.2, "iocost_busy_per_min": [26.8, 28.6, 28.6, 28.5, 24.4]}
+== 2026-12-15T20:46:20Z RGW lifecycle, replica 3, 5000 x 3 MB
+[20:46:20] RGW: ghi 5000 object 3000000 byte vao rgw-lcbig-r3 (c=64)
+{"label":"exp-rgw-r3-3m-put","mode":"put","bucket":"rgw-lcbig-r3","size":3000000,"concurrency":64,"seconds":310.907792979,"ok":5063,"errors":0,"ops_per_s":16.284570906017706,"mb_per_s":48.85371271805312,"p50_ms":1394.554,"p90_ms":12936.139,"p99_ms":14994.398,"p999_ms":16647.262,"max_ms":16904.413}
+truoc: data_objects=5063 s3_objects=5063
+[20:51:54] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[20:51:55] host free: 169G
+[20:51:57] == exp-rgw-r3-3m: lcloop
+lifecycle RGW: 86.1 s qua 1 lan lc process; sau: data_objects=0 s3_objects=0
+RESULT rgw bucket=rgw-lcbig-r3 pool=rgw.data.rep3 size=3000000 n=5000 expiry_s=86.064
+[20:53:24] -- nghi 30s
+{"tag": "exp-rgw-r3-3m", "hdd_w_bytes": 58265600, "hdd_w_ios": 12704, "hdd_r_bytes": 528384, "hdd_r_ios": 24, "fast_w_bytes": 115257344, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 45117440, "write_big": 0, "write_small": 0, "txc_commit_ms_avg": 78.00732949033348, "op_w_ms_avg": 0.0, "op_r_ms_avg": 0.2635748642056011, "osdperf_commit_ms_avg": 33.7, "osdperf_commit_ms_p95": 81, "osdperf_commit_ms_max": 84, "run_s": 82.8, "hdd_util_avg": 27.9, "hdd_util_max": 30.3, "per_min": [{"util": 38.1, "w_mbs": 1.0, "s": 61}, {"util": 0.0, "w_mbs": 0.0, "s": 22}], "iocost_busy_avg": 6.6, "iocost_busy_max": 7.7, "iocost_busy_per_min": [9.4, 0.0]}
+== 2026-12-15T21:13:12Z RGW lifecycle, EC 4+2, 50000 x 100 KB
+[21:13:12] RGW: ghi 50000 object 102400 byte vao rgw-lc-ec (c=64)
+{"label":"exp-rgw-ec-100k-put","mode":"put","bucket":"rgw-lc-ec","size":102400,"concurrency":64,"seconds":257.181484949,"ok":50063,"errors":0,"ops_per_s":194.6602027355417,"mb_per_s":19.93320476011947,"p50_ms":314.945,"p90_ms":420.302,"p99_ms":626.021,"p999_ms":971.56,"max_ms":1105.303}
+truoc: data_objects=50063 s3_objects=50063
+[21:18:31] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[21:18:32] host free: 148G
+[21:18:33] == exp-rgw-ec-100k: lcloop
+lifecycle RGW: 623.6 s qua 1 lan lc process; sau: data_objects=0 s3_objects=0
+RESULT rgw bucket=rgw-lc-ec pool=default.rgw.buckets.data size=102400 n=50000 expiry_s=623.577
+[21:29:08] -- nghi 30s
+{"tag": "exp-rgw-ec-100k", "hdd_w_bytes": 1565282304, "hdd_w_ios": 231881, "hdd_r_bytes": 44855296, "hdd_r_ios": 7513, "fast_w_bytes": 1337610240, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 1325793280, "write_big": 0, "write_small": 0, "txc_commit_ms_avg": 83.50983185774437, "op_w_ms_avg": 0.0, "op_r_ms_avg": 0.3065020874695275, "osdperf_commit_ms_avg": 75.5, "osdperf_commit_ms_p95": 90, "osdperf_commit_ms_max": 95, "run_s": 634.5, "hdd_util_avg": 66.0, "hdd_util_max": 66.9, "per_min": [{"util": 49.4, "w_mbs": 1.3, "s": 61}, {"util": 72.0, "w_mbs": 2.0, "s": 61}, {"util": 67.8, "w_mbs": 1.8, "s": 61}, {"util": 70.8, "w_mbs": 1.9, "s": 61}, {"util": 70.9, "w_mbs": 2.0, "s": 61}, {"util": 71.1, "w_mbs": 1.9, "s": 61}, {"util": 68.1, "w_mbs": 1.9, "s": 61}, {"util": 83.0, "w_mbs": 4.7, "s": 61}, {"util": 82.7, "w_mbs": 5.3, "s": 61}, {"util": 51.9, "w_mbs": 3.0, "s": 61}, {"util": 4.9, "w_mbs": 0.0, "s": 28}], "iocost_busy_avg": 19.2, "iocost_busy_max": 20.5, "iocost_busy_per_min": [13.5, 21.0, 20.0, 20.9, 20.7, 20.6, 19.6, 24.6, 24.3, 15.5, 1.6]}

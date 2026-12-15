@@ -16,6 +16,8 @@ services:
     hostname: ceph
     networks: {default: {ipv4_address: 172.31.88.10}}
     entrypoint: ["/bin/bash", "/cluster/start.sh"]
+    environment:
+      CLUSTER_PROFILE: ${CLUSTER_PROFILE:-prodlike}   # prodlike | legacy, giong khi chay dev/cluster/disks.sh
     privileged: true          # OSD mo truc tiep block device gia lap (gioi han HDD dat bang iocost, xem disks.sh)
     volumes:
       - /dev:/dev

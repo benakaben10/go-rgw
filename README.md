@@ -4,14 +4,14 @@ Gateway S3 viết bằng Go, gói object nhỏ của camera thành blob lớn tr
 chạy song song với RGW gốc sau HAProxy. Ceph 19.2.7, Go 1.27, mọi thao tác dev chạy trong container.
 
 - Thiết kế: `docs/DESIGN-go-gateway.md`, `docs/DESIGN-poc-blob-ceph.md`
-- Kết quả đo so với RGW: `docs/RESULTS.md` (số liệu thô ở `bench/results/`)
+- Kết quả đo so với RGW: `docs/RESULTS.md` (số liệu thô ở `bench/results/`); trên cụm giả lập prod: `docs/REPORT-prodlike.md`
 - Trạng thái: `docs/STATUS.md`
 - Chạy thử trên cụm có sẵn: `docs/DEPLOY.md`
 
 ## Dev
 
     make dev-image        # image go-rgw/dev (Go 1.27 + librados 19.2.7)
-    make cluster-up       # cụm Ceph 19.2.7 một container: HDD giả lập, DB/WAL và index trên NVMe
+    make cluster-up       # cụm Ceph 19.2.7 một container giả lập prod (DB/WAL trên HDD, index trên SSD); CLUSTER_PROFILE=legacy: cụm cũ
     make test             # unit test
     make itest            # integration test trên cụm dev
     make image            # image runtime go-rgw/packgw:dev

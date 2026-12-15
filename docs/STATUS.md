@@ -7,7 +7,7 @@ Cap nhat: 2026-12-12. Thiet ke: `docs/DESIGN-go-gateway.md`, dinh dang luu tru: 
 | Thanh phan | Image / lenh |
 | --- | --- |
 | Build, test | `go-rgw/dev` (Go 1.27.5, librados2 + librados-devel 19.2.7 tren `quay.io/ceph/ceph:v19.2.7`) |
-| Cum Ceph thu | service `ceph` trong `compose.yaml`: 1 mon, 1 mgr, 6 OSD tren HDD gia lap (DB/WAL tren NVMe), 3 OSD NVMe cho index, 1 RGW cong 8000 |
+| Cum Ceph thu | service `ceph` trong `compose.yaml`: 1 mon, 1 mgr, 6 OSD tren HDD gia lap, 3 OSD nhanh cho index, 1 RGW cong 8000. Mac dinh `CLUSTER_PROFILE=prodlike` (tu 2026-12-15: DB/WAL tren HDD, tre 9 ms, 6 host ao, class `ssd`, cau hinh RGW/OSD cua prod, `docs/REPORT-prodlike.md`); `CLUSTER_PROFILE=legacy` cho cum cu (DB/WAL tren NVMe, class `nvme`) |
 | Pool | `pack.data.ec42` (EC 4+2, hdd), `pack.data.rep3` (hdd), `pack.index` (nvme) |
 | Gateway | service `packgw`, 3 instance, image `go-rgw/packgw:dev` |
 | HAProxy | service `haproxy`, cong 127.0.0.1:18080, map bucket -> `be_packgw`/`be_rgw` |
@@ -48,6 +48,12 @@ kiem thu vi sai: `docker run --rm --network go-rgw -v $PWD/tools/difftest:/t:ro 
 ## Trang thai
 
 Plan da chot 2026-12-13 tren cum thu (moi moc dat). `cam-45d` tren cum dev da chuyen sang pool `pack.data.ec42su64`.
+
+## Do lai tren cum gia lap prod (2026-12-15)
+
+- `docs/REPORT-prodlike.md`, `bench/run-prodlike-all.sh`, `bench/run-prodlike-extra.sh`. `limits.max_object_size` nang len 8 MiB (camera ghi 2-4 MB/object).
+- Lenh dung lai cum: `make cluster-reset; sudo dev/cluster/disks.sh down; sudo rm /var/lib/go-rgw-disks/*.img; sudo dev/cluster/disks.sh up; make cluster-up`, roi `docker compose up -d packgw haproxy` va `go run ./tools/devseed` trong container dev.
+- Loop tren cung khong chuyen discard: sau khi xoa du lieu benchmark dung `bench/prodlike-reclaim.sh` de tra dia cho may.
 
 ## Con lai (ngoai plan)
 

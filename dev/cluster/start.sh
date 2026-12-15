@@ -1,12 +1,24 @@
 #!/bin/bash
-# Cum Ceph 19.2.7 mot container cho dev/test, gan voi cum that:
-#   osd.0-5: du lieu tren 6 "HDD" gia lap (/dev/gorgw-hdd*, xem disks.sh), DB/WAL tren NVMe (/dev/gorgw-db*)
-#   osd.6-8: pool index/manifest va index cua RGW tren 3 "NVMe" (/dev/gorgw-nvme*)
+# Cum Ceph 19.2.7 mot container cho dev/test. CLUSTER_PROFILE (giong disks.sh):
+#   prodlike (mac dinh), giong cum prod (docs/REPORT-prodlike.md):
+#     osd.0-5: 6 "HDD" gia lap (/dev/gorgw-hdd*), DB/WAL nam ngay tren HDD (khong co block.db rieng),
+#       moi OSD HDD la mot host ao gorgw-h0..h5 nen pool du lieu dung failure domain host nhu prod
+#       (EC 4+2 host can dung 6 host).
+#     osd.6-8: 3 o nhanh class ssd o 3 host ao khac nhau (gorgw-h0..h2): pool index/meta, rule class ssd, failure domain host.
+#     Cau hinh RGW/OSD cua prod (rgw_override_bucket_index_max_shards 257, lc/gc, objecter...). BlueStore mac dinh.
+#   legacy: cum dev cu (DB/WAL tren /dev/gorgw-db*, class nvme, failure domain osd, cau hinh RGW mac dinh).
 #   1 mon, 1 mgr, 1 RGW. Lan dau: tao cum, pool, user. Cac lan sau: chi khoi dong lai daemon.
 set -euo pipefail
+PROFILE=${CLUSTER_PROFILE:-prodlike}
 HDDS=(/dev/gorgw-hdd0 /dev/gorgw-hdd1 /dev/gorgw-hdd2 /dev/gorgw-hdd3 /dev/gorgw-hdd4 /dev/gorgw-hdd5)
-DBS=(/dev/gorgw-db0 /dev/gorgw-db1 /dev/gorgw-db2 /dev/gorgw-db3 /dev/gorgw-db4 /dev/gorgw-db5)   # RocksDB DB/WAL tren NVMe
 NVMES=(/dev/gorgw-nvme0 /dev/gorgw-nvme1 /dev/gorgw-nvme2)
+DBS=()
+if [ "$PROFILE" = legacy ]; then
+  DBS=(/dev/gorgw-db0 /dev/gorgw-db1 /dev/gorgw-db2 /dev/gorgw-db3 /dev/gorgw-db4 /dev/gorgw-db5)   # RocksDB DB/WAL tren NVMe
+  FAST=nvme; FD=osd
+else
+  FAST=ssd; FD=host
+fi
 for d in "${HDDS[@]}" "${DBS[@]}" "${NVMES[@]}"; do
   [ -b "$(readlink -f $d)" ] || { echo "[cluster] thieu $d: chay 'sudo dev/cluster/disks.sh up' tren host"; exit 1; }
 done
@@ -24,6 +36,7 @@ wipe() {
 }
 
 write_conf() {
+  local chooseleaf=0; [ "$FD" = host ] && chooseleaf=1
   cat > $CONF <<CONF
 [global]
 fsid = $1
@@ -34,7 +47,7 @@ auth_service_required = cephx
 auth_client_required = cephx
 osd_pool_default_size = 3
 osd_pool_default_min_size = 2
-osd_crush_chooseleaf_type = 0
+osd_crush_chooseleaf_type = $chooseleaf
 mon_allow_pool_delete = true
 mon_warn_on_pool_no_redundancy = false
 mon_max_pg_per_osd = 500
@@ -45,39 +58,49 @@ osd_class_update_on_start = false
 osd_mclock_skip_benchmark = true
 osd_mclock_max_capacity_iops_hdd = 150
 osd_mclock_max_capacity_iops_ssd = 20000
-[osd.0]
-bluestore_debug_enforce_settings = hdd
-bluestore_block_db_path = /dev/gorgw-db0
-[osd.1]
-bluestore_debug_enforce_settings = hdd
-bluestore_block_db_path = /dev/gorgw-db1
-[osd.2]
-bluestore_debug_enforce_settings = hdd
-bluestore_block_db_path = /dev/gorgw-db2
-[osd.3]
-bluestore_debug_enforce_settings = hdd
-bluestore_block_db_path = /dev/gorgw-db3
-[osd.4]
-bluestore_debug_enforce_settings = hdd
-bluestore_block_db_path = /dev/gorgw-db4
-[osd.5]
-bluestore_debug_enforce_settings = hdd
-bluestore_block_db_path = /dev/gorgw-db5
-[osd.6]
-bluestore_debug_enforce_settings = ssd
-osd_memory_target = 1073741824
-[osd.7]
-bluestore_debug_enforce_settings = ssd
-osd_memory_target = 1073741824
-[osd.8]
-bluestore_debug_enforce_settings = ssd
-osd_memory_target = 1073741824
-log_to_file = true
-log_file = /var/log/ceph/\$cluster-\$name.log
+CONF
+  if [ "$PROFILE" = legacy ]; then
+    for i in 0 1 2 3 4 5; do printf '[osd.%s]\nbluestore_debug_enforce_settings = hdd\nbluestore_block_db_path = /dev/gorgw-db%s\n' $i $i >> $CONF; done
+    for i in 6 7 8; do printf '[osd.%s]\nbluestore_debug_enforce_settings = ssd\nosd_memory_target = 1073741824\n' $i >> $CONF; done
+    cat >> $CONF <<CONF
 [client.rgw.gw]
 rgw_frontends = beast port=8000
 rgw_enable_apis = s3, admin
 rgw_thread_pool_size = 128
+CONF
+    return
+  fi
+  # prodlike: cau hinh OSD va RGW cua prod. BlueStore giu mac dinh (prefer_deferred 64K, min_alloc 4K, max_blob 64K).
+  cat >> $CONF <<CONF
+[osd]
+osd_max_backfills = 6
+osd_recovery_max_active = 4
+osd_max_scrubs = 12
+CONF
+  # loop device bao rotational=0: ep BlueStore dung thong so hdd cho osd.0-5 (nhu HDD that), ssd cho osd.6-8.
+  for i in 0 1 2 3 4 5; do printf '[osd.%s]\nbluestore_debug_enforce_settings = hdd\ncrush_location = root=default host=gorgw-h%s\n' $i $i >> $CONF; done
+  for i in 6 7 8; do printf '[osd.%s]\nbluestore_debug_enforce_settings = ssd\nosd_memory_target = 1073741824\ncrush_location = root=default host=gorgw-h%s\n' $i $((i - 6)) >> $CONF; done
+  cat >> $CONF <<CONF
+[client]
+# rgw_* cua prod de ca radosgw va radosgw-admin (lc process) dung cung gia tri (vd so shard lc).
+rgw_obj_stripe_size = 8388608
+rgw_override_bucket_index_max_shards = 257
+rgw_lc_max_worker = 6
+rgw_lc_max_wp_worker = 64
+rgw_lc_max_objs = 10240
+rgw_lifecycle_work_time = 14:00-23:59
+rgw_gc_max_concurrent_io = 64
+rgw_gc_max_objs = 1024
+rgw_gc_obj_min_wait = 300
+rgw_gc_processor_period = 1200
+rgw_bucket_index_max_aio = 512
+[client.rgw.gw]
+rgw_frontends = beast port=8000
+rgw_enable_apis = s3, admin
+rgw_thread_pool_size = 4096
+rgw_max_concurrent_requests = 20480
+objecter_inflight_ops = 8192
+objecter_inflight_op_bytes = 2147483648
 CONF
 }
 
@@ -102,32 +125,33 @@ if [ ! -f /var/lib/ceph/.bootstrapped ]; then
     ID=$(echo "{\"cephx_secret\": \"$K\"}" | ceph osd new "$U" -i - -n client.admin)
     mkdir -p /var/lib/ceph/osd/ceph-$ID
     ln -sfn "${DEVS[$i]}" /var/lib/ceph/osd/ceph-$ID/block
-    if [ "$i" -lt ${#HDDS[@]} ]; then
+    if [ "$i" -lt ${#DBS[@]} ]; then
       wipe "$(readlink -f "${DBS[$i]}")"   # block.db do mkfs tao theo bluestore_block_db_path
     fi
     ceph-authtool --create-keyring /var/lib/ceph/osd/ceph-$ID/keyring --name osd.$ID --add-key "$K" >/dev/null
     ceph-osd -i "$ID" --mkfs --osd-uuid "$U" > /var/log/ceph/mkfs-osd.$ID.log 2>&1 || { tail -20 /var/log/ceph/mkfs-osd.$ID.log; exit 1; }
-    cls=hdd; [ "$i" -ge ${#HDDS[@]} ] && cls=nvme
+    cls=hdd; [ "$i" -ge ${#HDDS[@]} ] && cls=$FAST
     ceph osd crush rm-device-class osd.$ID >/dev/null 2>&1 || true
     ceph osd crush set-device-class $cls osd.$ID >/dev/null
     ceph-osd -i "$ID"
   done
-  log "tao pool: du lieu tren hdd (EC 4+2, replica 3), index tren nvme"
-  ceph osd crush rule create-replicated rep-hdd default osd hdd
-  ceph osd crush rule create-replicated rep-nvme default osd nvme
-  ceph osd erasure-code-profile set ec42 k=4 m=2 crush-failure-domain=osd crush-device-class=hdd
+  log "tao pool: du lieu tren hdd (EC 4+2, replica 3), index tren $FAST, failure domain $FD"
+  ceph osd crush rule create-replicated rep-hdd default $FD hdd
+  ceph osd crush rule create-replicated rep-$FAST default $FD $FAST
+  ceph osd erasure-code-profile set ec42 k=4 m=2 crush-failure-domain=$FD crush-device-class=hdd
   ceph osd pool create pack.data.ec42 32 32 erasure ec42 >/dev/null
   # EC 4+2 voi stripe_unit 64 KiB: object 100 KB nam tren 2-3 shard, GET p99 thap hon RGW (docs/RESULTS.md)
-  ceph osd erasure-code-profile set ec42su64 k=4 m=2 crush-failure-domain=osd crush-device-class=hdd stripe_unit=65536
+  ceph osd erasure-code-profile set ec42su64 k=4 m=2 crush-failure-domain=$FD crush-device-class=hdd stripe_unit=65536
   ceph osd pool create pack.data.ec42su64 32 32 erasure ec42su64 >/dev/null
   ceph osd pool create pack.data.rep3 32 32 replicated rep-hdd >/dev/null
-  ceph osd pool create pack.index 32 32 replicated rep-nvme >/dev/null
+  ceph osd pool create pack.index 32 32 replicated rep-$FAST >/dev/null
   for p in pack.data.ec42 pack.data.ec42su64 pack.data.rep3 pack.index; do ceph osd pool application enable $p packgw >/dev/null; done
-  # Pool cua RGW tao truoc de dat dung loai o: du lieu tren hdd, index/meta tren nvme.
+  # Pool cua RGW tao truoc de dat dung loai o: du lieu tren hdd, index/meta tren o nhanh.
+  # Placement mac dinh: EC 4+2 (stripe 4 KiB mac dinh); placement "rep3": replica 3 tren hdd (nhu pool du lieu RGW cua prod).
   ceph osd pool create default.rgw.buckets.data 32 32 erasure ec42 >/dev/null
   ceph osd pool create rgw.data.rep3 32 32 replicated rep-hdd >/dev/null
   for p in default.rgw.control default.rgw.meta default.rgw.log default.rgw.buckets.index default.rgw.buckets.non-ec; do
-    ceph osd pool create $p 16 16 replicated rep-nvme >/dev/null
+    ceph osd pool create $p 16 16 replicated rep-$FAST >/dev/null
   done
   for p in default.rgw.control default.rgw.meta default.rgw.log default.rgw.buckets.index default.rgw.buckets.non-ec default.rgw.buckets.data rgw.data.rep3; do
     ceph osd pool application enable $p rgw >/dev/null
@@ -153,7 +177,8 @@ if [ ! -f /var/lib/ceph/.bootstrapped ]; then
   pkill -x radosgw || true; while pgrep -x radosgw >/dev/null; do sleep 1; done
   radosgw -n client.rgw.gw --keyring /var/lib/ceph/radosgw/ceph-rgw.gw/keyring
   for _ in $(seq 1 120); do curl -sf -o /dev/null http://127.0.0.1:8000/ && break; sleep 1; done
-  for p in .rgw.root .mgr; do ceph osd pool set $p crush_rule rep-nvme >/dev/null 2>&1 || true; done
+  for p in .rgw.root .mgr; do ceph osd pool set $p crush_rule rep-$FAST >/dev/null 2>&1 || true; done
+  ceph osd pool set noautoscale >/dev/null 2>&1 || true   # pg_num co dinh: khong tach PG giua cac lan do
   touch /var/lib/ceph/.bootstrapped
 else
   log "khoi dong lai cum co san"

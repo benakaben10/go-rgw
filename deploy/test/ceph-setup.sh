@@ -6,12 +6,12 @@ set -euo pipefail
 
 # ---- Tham so (sua theo cum) ----
 HDD_CLASS=${HDD_CLASS:-hdd}            # device class cua OSD HDD
-INDEX_CLASS=${INDEX_CLASS:-nvme}       # device class cua OSD chua index (ssd hoac nvme)
+INDEX_CLASS=${INDEX_CLASS:-ssd}        # device class cua OSD chua index (prod: ssd)
 FAILURE_DOMAIN=${FAILURE_DOMAIN:-host} # 6 server, EC 4+2 -> moi manh mot host
 DATA_POOL=${DATA_POOL:-pack.test.data.ec42su64}
 INDEX_POOL=${INDEX_POOL:-pack.test.index}
 PG_DATA=${PG_DATA:-256}                # chi cho thu nghiem; tinh lai truoc khi chay that
-PG_INDEX=${PG_INDEX:-64}
+PG_INDEX=${PG_INDEX:-32}               # pool index nho (~110 MiB/trieu object/ban sao); SSD prod da ~470 PG/OSD: 32 PG x 3 / 12 OSD = 8 PG/OSD
 RGW_READER_UID=${RGW_READER_UID:-packgw-reader}
 CLIENT=${CLIENT:-packgw}               # ten client RADOS (client.$CLIENT)
 OUT=${OUT:-./packgw-ceph}              # noi xuat keyring cho gateway

@@ -15,7 +15,7 @@ rgw:
   negative_cache_ttl: 10s
   timeout: 10s
 limits:
-  max_object_size: 4194304
+  max_object_size: 8388608     # camera that ghi 2-4 MB/object; 4 MiB (mac dinh) se tu choi object > 4 MiB. RAM toi da ~ max_inflight_puts x 8 MiB = 512 MiB
   max_inflight_puts: 64
 blob:
   lanes: 4

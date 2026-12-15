@@ -29,7 +29,7 @@ Chép `packgw-image.tar.gz`, thư mục `deploy/test/` và `bin/` sang node củ
 
 Xem và sửa tham số đầu file `deploy/test/ceph-setup.sh` (device class HDD/NVMe, failure domain, số PG), rồi:
 
-    HDD_CLASS=hdd INDEX_CLASS=nvme FAILURE_DOMAIN=host PG_DATA=256 PG_INDEX=64 \
+    HDD_CLASS=hdd INDEX_CLASS=ssd FAILURE_DOMAIN=host PG_DATA=256 PG_INDEX=32 \
       ./deploy/test/ceph-setup.sh
 
 Script chỉ **tạo mới** (chạy lại không sao):

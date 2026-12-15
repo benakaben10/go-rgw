@@ -1,0 +1,8 @@
+name: prodlike-mix-gw-ec-r2
+targets:
+  - {name: gw-ec, endpoint: "http://haproxy:8080", bucket: cam-45d-su, access_key_env: RGW_ACCESS_KEY, secret_key_env: RGW_SECRET_KEY, create_bucket: false, cleanup: false}
+workload: {key_pattern: "cam-{camera}/{ts}/{rand}.ts", cameras: 1000, size: {fixed: 102400}, verify: true}
+preload: {objects: 1000, concurrency: 16}
+phases:
+  - {name: mixed-90-10, warmup: 10s, duration: 120s, concurrency: 64, mix: {put: 90, get: 10}}
+safety: {max_error_rate: 0.05, min_ops: 200, max_concurrency: 64, max_phase_seconds: 1800, report_interval: 30s, request_timeout: 2m}
