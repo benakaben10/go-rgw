@@ -130,6 +130,19 @@ Không thấy ảnh hưởng xấu: PUT và ghi object lớn không chậm đi, 
 | Chế độ chống ghi đè (G5) | PUT 100 KB, 64 đồng thời, 1 gateway, EC 4+2, 2 lần mỗi chế độ: `check` (đọc index trước khi ghi) 378 và 390 object/s, p99 270 và 264 ms; `trust` (bỏ bước đọc) 383 và 381 object/s, p99 271 và 265 ms. Không khác biệt vì bước đọc chạy trên NVMe, nút thắt là HDD. **Chọn `check`**: an toàn hơn (PUT trùng key khác nội dung trả 412) mà không tốn thông lượng. `bench/results/g5-dedupe.jsonl`. |
 | EC 4+2 hay replica 3 | Gateway trên EC 4+2: PUT nhanh hơn replica 3 (389 so với 313 object/s), GET p99 đạt ngưỡng; cùng phần cứng chứa gấp đôi. Theo tiêu chí của thiết kế, **chọn EC 4+2**. |
 
+### Ngưỡng deferred write của BlueStore (`bluestore_prefer_deferred_size_hdd`)
+
+Gateway ghi mỗi mảnh EC ~256 KiB, lớn hơn ngưỡng mặc định 64 KiB nên BlueStore ghi thẳng xuống HDD; RGW ghi mảnh ~28 KiB nên đã đi deferred (WAL trên NVMe trước). Thử nâng ngưỡng lên 1 MiB (B) so với mặc định 64 KiB (A): PUT 100 KB, 64 đồng thời, 60 s, `cam-45d` (EC 4+2 su 64 KiB) và `rgw-ec`, mỗi ô 2 lần chạy xen kẽ A/B, nghỉ 30 s giữa các lần. Bộ đếm lấy từ `perf dump` của osd.0–5 và `/sys/block` của HDD/NVMe DB giả lập (`bench/run-deferred-threshold.sh`, `bench/results/deferred-threshold.txt`). Chạy xong đã trả về mặc định (`ceph config rm`).
+
+| | object/s | p50 | p99 | Deferred (MiB) | WAL lên NVMe (MiB) | IO HDD mỗi object | Commit OSD trung bình |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Gateway, 64 KiB | **335** | **186 ms** | **303 ms** | 0 | 294 | 3,99 | 67 ms |
+| Gateway, 1 MiB | 270 | 219 ms | 479 ms | 3.625 | 3.857 | 2,34 | 76 ms |
+| RGW, 64 KiB | 116 | 535 ms | 1.034 ms | 1.152 | 1.345 | 5,99 | 53 ms |
+| RGW, 1 MiB | 116 | 535 ms | 1.020 ms | 1.143 | 1.335 | 6,00 | 54 ms |
+
+Kết luận: **giữ mặc định 64 KiB.** Với 1 MiB, gateway ít IO HDD hơn (2,3 thay vì 4,0 mỗi object, IO trung bình 98 KiB thay vì 58 KiB) nhưng mọi byte bị ghi hai lần (WAL NVMe gấp 13 lần), commit OSD tăng ~10 ms, thông lượng giảm ~19% và p99 tăng ~58%. RGW không đổi (đã deferred sẵn). Trên HDD giả lập, ghi tuần tự 256 KiB không phải nút thắt; trên HDD thật nên đo lại nếu HDD bị bão hoà seek, và phải tính thêm băng thông WAL NVMe (~64 MB/s trên 6 ổ DB ở đây).
+
 ## Phát hiện trong lúc làm (đã sửa)
 
 1. **Thông lượng PUT phụ thuộc kích thước lô.** Trên HDD, pool EC chỉ làm ~220 lần ghi/s; object/s của gateway ≈ 220 × số object mỗi lô. Object nhỏ cần nhiều PUT đồng thời để lô đầy. Thêm `blob.lanes` (mặc định 4): nhiều blob mở song song cho mỗi (bucket, cửa sổ) trong một instance, định dạng không đổi (ID làn là hậu tố của ID instance).
