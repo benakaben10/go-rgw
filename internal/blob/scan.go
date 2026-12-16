@@ -56,10 +56,13 @@ func Scan(read ReaderAt, size, align uint64, verify bool, fn func(ScannedRecord)
 		return buf[:need], nil
 	}
 	next := func(off uint64) uint64 {
-		if align == 0 {
-			return size // khong co bien can le: phan con lai khong doc duoc
+		g := align
+		if g == 0 {
+			// Pool replica khong bat can le, nhung blob co the co vung dem 0 (blob.replica_align,
+			// luy thua 2 >= 4096) giua cac lo: do tim magic theo luoi 4096 la du.
+			g = 4096
 		}
-		return (off/align + 1) * align
+		return (off/g + 1) * g
 	}
 	off := uint64(0)
 	for off+HeaderSize <= size {

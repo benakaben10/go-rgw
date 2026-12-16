@@ -61,6 +61,12 @@ type BlobParams struct {
 	BatchBytes int           `yaml:"batch_bytes"`
 	MaxBlob    uint64        `yaml:"max_blob"`
 	Lanes      int           `yaml:"lanes"`
+	// LanePolicy: "pack" (mac dinh, don vao lan thap nhat chua day) hoac "spread" (lan it viec nhat, hanh vi cu).
+	LanePolicy string `yaml:"lane_policy"`
+	// PackSpillBytes: nguong byte cho cua mot lan truoc khi object tran sang lan ke tiep (0: batch_bytes).
+	PackSpillBytes int `yaml:"pack_spill_bytes"`
+	// ReplicaAlign: can le lo (byte) tren pool replica; 0 = khong dem. Luy thua 2 trong [4096, 1 MiB].
+	ReplicaAlign uint64 `yaml:"replica_align"`
 }
 
 // Expiry cau hinh job het han.
@@ -108,7 +114,7 @@ func Load(path string) (*Config, error) {
 	c := &Config{
 		Listen: ":8080", Backend: "rados", ClockSkew: 15 * time.Minute,
 		Rados:  Rados{User: "packgw", IndexPool: "pack.index", MaxOps: 256, OpTimeout: 30 * time.Second, RWContexts: 16},
-		Blob:   BlobParams{BatchWait: 2 * time.Millisecond, BatchBytes: 1 << 20, MaxBlob: 64 << 20, Lanes: 4},
+		Blob:   BlobParams{BatchWait: 2 * time.Millisecond, BatchBytes: 1 << 20, MaxBlob: 64 << 20, Lanes: 4, LanePolicy: "pack"},
 		Expiry: Expiry{Enabled: true, LockTTL: 2 * time.Minute, DeleteConcurrency: 32},
 		RGW:    RGW{CacheTTL: 60 * time.Second, NegativeTTL: 10 * time.Second, Timeout: 5 * time.Second},
 		Limits: Limits{MaxObjectSize: 4 << 20, MaxInflightPuts: 256},
@@ -144,7 +150,23 @@ func (c *Config) validate() error {
 	if c.Limits.MaxObjectSize <= 0 || c.Limits.MaxInflightPuts <= 0 || c.Limits.MaxInflightBytes < 0 {
 		return errors.New("limits phai duong")
 	}
+	if err := c.Blob.validate(); err != nil {
+		return err
+	}
 	return validateBuckets(c.Buckets)
+}
+
+func (b BlobParams) validate() error {
+	if b.LanePolicy != "pack" && b.LanePolicy != "spread" {
+		return fmt.Errorf("blob.lane_policy %q khong hop le (pack hoac spread)", b.LanePolicy)
+	}
+	if b.PackSpillBytes < 0 {
+		return errors.New("blob.pack_spill_bytes khong duoc am")
+	}
+	if a := b.ReplicaAlign; a != 0 && (a < 4096 || a > 1<<20 || a&(a-1) != 0) {
+		return fmt.Errorf("blob.replica_align %d: phai la 0 hoac luy thua 2 trong [4096, 1 MiB]", a)
+	}
+	return nil
 }
 
 func validateBuckets(bs []Bucket) error {
