@@ -8,3 +8,7 @@ cam-45d-b be_packgw
 cam-45d-su be_packgw
 cam-big-su be_packgw
 cam-big-r3 be_packgw
+clip-2s-r3 be_packgw
+clip-5s-r3 be_packgw
+clip-30s-r3 be_packgw
+clip-30s-r3b64 be_packgw

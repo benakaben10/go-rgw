@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -38,6 +39,9 @@ type result struct {
 	Seconds  float64 `json:"seconds"`
 	OK       int64   `json:"ok"`
 	Errors   int64   `json:"errors"`
+	Err503   int64   `json:"errors_503"`
+	MaxSize  int     `json:"max_size,omitempty"`
+	Rate     float64 `json:"rate,omitempty"`
 	OpsPerS  float64 `json:"ops_per_s"`
 	MBPerS   float64 `json:"mb_per_s"`
 	P50ms    float64 `json:"p50_ms"`
@@ -55,6 +59,8 @@ func main() {
 	ak := flag.String("ak", "DEVCAMOWNER000000001", "")
 	sk := flag.String("sk", "devcamownersecret00000000000000000000001", "")
 	size := flag.Int("size", 100*1024, "kich thuoc object (put)")
+	maxSize := flag.Int("maxsize", 0, "put: kich thuoc ngau nhien deu trong [size, maxsize] (0: co dinh = size)")
+	rate := flag.Float64("rate", 0, "gioi han request/s cho ca lan chay (0: khong gioi han, vong kin)")
 	conc := flag.Int("c", 64, "so request dong thoi")
 	dur := flag.Duration("d", 60*time.Second, "thoi gian chay")
 	maxOps := flag.Int64("n", 0, "dung sau n request thanh cong (0: theo thoi gian)")
@@ -107,9 +113,12 @@ func main() {
 			keys = keys[:*maxKeys]
 		}
 	}
-	body := make([]byte, *size)
+	if *maxSize < *size {
+		*maxSize = *size
+	}
+	body := make([]byte, *maxSize)
 	rand.Read(body)
-	var okN, errN, bytesN, cursor atomic.Int64
+	var okN, errN, err503, bytesN, cursor, slot atomic.Int64
 	var firstErr atomic.Value
 	lats := make([][]time.Duration, *conc)
 	deadline := time.Now().Add(*dur)
@@ -124,15 +133,23 @@ func main() {
 			for time.Now().Before(deadline) && (*maxOps == 0 || okN.Load() < *maxOps) {
 				var err error
 				var n int
+				if *rate > 0 { // moi request mot o thoi gian start + i/rate; cham hon lich thi gui ngay
+					at := start.Add(time.Duration(float64(slot.Add(1)-1) / *rate * float64(time.Second)))
+					if !at.Before(deadline) {
+						return
+					}
+					time.Sleep(time.Until(at))
+				}
 				t0 := time.Now()
 				switch *mode {
 				case "put":
 					var rb [6]byte
 					rand.Read(rb[:])
 					k := fmt.Sprintf("cam-%05d/%s/%s.ts", r.IntN(*cams), time.Now().UTC().Format("20060102150405"), hex.EncodeToString(rb[:]))
-					_, err = cli.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: bytes.NewReader(body), ContentLength: aws.Int64(int64(len(body)))})
+					b := body[:*size+r.IntN(*maxSize-*size+1)]
+					_, err = cli.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: bytes.NewReader(b), ContentLength: aws.Int64(int64(len(b)))})
 					if err == nil {
-						n = len(body)
+						n = len(b)
 						kmu.Lock()
 						keys = append(keys, k)
 						kmu.Unlock()
@@ -160,6 +177,10 @@ func main() {
 				d := time.Since(t0)
 				if err != nil {
 					errN.Add(1)
+					var re interface{ HTTPStatusCode() int }
+					if errors.As(err, &re) && re.HTTPStatusCode() == http.StatusServiceUnavailable {
+						err503.Add(1)
+					}
 					firstErr.CompareAndSwap(nil, err.Error())
 					continue
 				}
@@ -183,9 +204,12 @@ func main() {
 		i := int(p * float64(len(all)-1))
 		return float64(all[i].Microseconds()) / 1000
 	}
-	res := result{Label: *label, Mode: *mode, Bucket: *bucket, Size: *size, Conc: *conc, Seconds: el, OK: okN.Load(), Errors: errN.Load(),
+	res := result{Label: *label, Mode: *mode, Bucket: *bucket, Size: *size, Conc: *conc, Seconds: el, OK: okN.Load(), Errors: errN.Load(), Err503: err503.Load(), Rate: *rate,
 		OpsPerS: float64(okN.Load()) / el, MBPerS: float64(bytesN.Load()) / 1e6 / el,
 		P50ms: pct(.5), P90ms: pct(.9), P99ms: pct(.99), P999ms: pct(.999), MaxMs: pct(1)}
+	if *maxSize > *size {
+		res.MaxSize = *maxSize
+	}
 	if e := firstErr.Load(); e != nil {
 		res.FirstErr = e.(string)
 	}

@@ -11,7 +11,11 @@ for i in ${OSDS:-0 1 2 3 4 5}; do
   before=$(sudo du -k "$DIR/hdd$i.img" | cut -f1)
   # OSD da dung tro thanh zombie (PID 1 cua container khong thu don): cho toi khi khong con tien trinh song
   $CE sh -c "pkill -f '^ceph-osd -i $i\$' || true; while ps -eo stat=,args= | grep -v '^Z' | grep -q 'ceph-osd -i $i\$'; do sleep 1; done"
-  $CE ceph-bluestore-tool --path /var/lib/ceph/osd/ceph-$i free-dump > /tmp/claude-freedump.$i.json 2>/dev/null
+  # OSD vua thoat co the chua nha khoa thiet bi: thu lai vai lan (neu khong, set -e dung script khi OSD con tat)
+  for _ in 1 2 3 4 5 6; do
+    $CE ceph-bluestore-tool --path /var/lib/ceph/osd/ceph-$i free-dump > /tmp/claude-freedump.$i.json 2>/dev/null && [ -s /tmp/claude-freedump.$i.json ] && break
+    sleep 5
+  done
   sudo python3 - "$DIR/hdd$i.img" /tmp/claude-freedump.$i.json <<'PY'
 import json, os, sys, ctypes
 img, dump = sys.argv[1], sys.argv[2]

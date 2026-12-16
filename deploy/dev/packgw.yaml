@@ -16,8 +16,11 @@ rgw:
   cache_ttl: 60s
   negative_cache_ttl: 10s
 limits:
-  max_object_size: 8388608     # camera that ghi 2-4 MB/object; 4 MiB (mac dinh) se tu choi object > 4 MiB. RAM toi da ~ max_inflight_puts x 8 MiB = 512 MiB
-  max_inflight_puts: 64
+  max_object_size: 8388608     # clip 30 s nang 2-4 MB; 4 MiB (mac dinh) se tu choi object > 4 MiB
+  max_inflight_puts: 1024      # so PUT dong thoi (haproxy.cfg: maxconn moi server cung gia tri nay)
+  max_inflight_bytes: 1073741824   # RAM dem body PUT toi da 1 GiB, cap theo lop kich thuoc (internal/s3api/putbuf.go)
+blob:
+  batch_bytes: 1048576         # lo ghi 1 MiB (mac dinh); bench/run-prodlike-clips.sh doi dong nay de thu 4 MiB
 clock_skew: 15m
 buckets:
   - bucket: cam-45d
@@ -90,3 +93,32 @@ buckets:
     key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
     dedupe: check
     max_blob_mib: 16
+  # Clip camera 2 s / 5 s / 30 s tren replica 3 (docs/REPORT-prodlike.md muc 11, bench/run-prodlike-clips.sh)
+  - bucket: clip-2s-r3        # clip 2 s, 130-270 KB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: clip-5s-r3        # clip 5 s, 330-670 KB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: clip-30s-r3       # clip 30 s, 2-4 MB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: clip-30s-r3b64    # clip 30 s, blob 64 MiB (so voi 16 MiB)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 64
