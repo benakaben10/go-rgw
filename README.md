@@ -33,3 +33,5 @@ Cần environment `prod` (hoặc secret cấp repo/org) chứa `DOCKER_HUB_USERN
 docker run --rm --network host -v /etc/ceph:/etc/ceph:ro -v $PWD/packgw.yaml:/etc/packgw/packgw.yaml:ro \
   --env-file rgw-reader.env benakaben24/go-rgw:latest
 ```
+
+Thiết kế hiện hành (chỉ replica 3): `docs/DESIGN-rep3.md`.

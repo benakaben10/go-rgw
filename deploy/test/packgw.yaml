@@ -7,6 +7,7 @@ rados:
   user: packgw
   keyring: /etc/ceph/ceph.client.packgw.keyring
   index_pool: pack.test.index
+  balance_reads: true          # pool replica: doc blob tu ban sao bat ky (mac dinh bat)
   max_ops: 256
   op_timeout: 30s
 rgw:
@@ -29,6 +30,7 @@ buckets:
   - bucket: packgw-test
     retention_days: 2                   # thu job het han nhanh; tang len khi thu lau dai
     window: day
-    data_pool: pack.test.data.ec42su64
+    data_pool: pack.test.data.rep3
     key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"   # SUA cho khop dang key camera that
     dedupe: check
+    max_blob_mib: 16                    # replica 3: blob 16 MiB cho GET p99 thap hon (docs/DESIGN-rep3.md)

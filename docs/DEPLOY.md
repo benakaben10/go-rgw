@@ -33,7 +33,7 @@ Xem và sửa tham số đầu file `deploy/test/ceph-setup.sh` (device class HD
       ./deploy/test/ceph-setup.sh
 
 Script chỉ **tạo mới** (chạy lại không sao):
-- profile EC `packgw-ec42su64` (k=4 m=2, stripe_unit 64 KiB) và pool `pack.test.data.ec42su64` trên HDD;
+- rule `packgw-data-rep` và pool `pack.test.data.rep3` (replica 3, min_size 2) trên HDD;
 - rule `packgw-index-rep` và pool `pack.test.index` (replica 3) trên NVMe;
 - client `client.packgw` chỉ có quyền trên hai pool đó;
 - user RGW `packgw-reader` chỉ có quyền đọc (`users=read;buckets=read`).
@@ -41,7 +41,7 @@ Script chỉ **tạo mới** (chạy lại không sao):
 Kết quả ở `./packgw-ceph/`: `ceph.conf`, `ceph.client.packgw.keyring`, `rgw-reader.env`.
 Hai file sau là bí mật: chỉ chép sang node chạy gateway, không đưa vào git.
 
-Lưu ý: EC 4+2 với failure domain `host` cần đủ 6 host và không còn host dự phòng.
+Thiết kế chỉ dùng replica 3 (xem `docs/DESIGN-rep3.md`): không cần căn lề, không đệm dữ liệu, mất 1 host vẫn ghi đọc bình thường.
 Một host hỏng thì pool vẫn đọc/ghi được nhưng không tự phục hồi về đủ 6 mảnh cho tới khi host quay lại.
 
 ## 3. Tạo bucket thử trong RGW
@@ -93,7 +93,7 @@ Endpoint S3 đang dùng của cụm không thay đổi.
     aws --endpoint-url http://HAPROXY_HOST:18080 s3 cp s3://packgw-test/cam001/20261213120000/a.jpg -
 
     # Dữ liệu nằm trong pool của packgw
-    rados -p pack.test.data.ec42su64 ls | head
+    rados -p pack.test.data.rep3 ls | head
     rados -p pack.test.index ls | head
 
 Key không khớp `key_pattern` sẽ bị từ chối. Liệt kê bucket (`aws s3 ls s3://packgw-test`) trả 501: gateway chưa hỗ trợ ListObjects.
@@ -117,8 +117,8 @@ So với RGW: tạo thêm một bucket thường (không có trong `buckets.map`
     radosgw-admin user rm --uid=packgw-reader
     ceph auth rm client.packgw
     # Xoá dữ liệu thử (cần mon_allow_pool_delete=true tạm thời):
-    ceph osd pool rm pack.test.data.ec42su64 pack.test.data.ec42su64 --yes-i-really-really-mean-it
+    ceph osd pool rm pack.test.data.rep3 pack.test.data.rep3 --yes-i-really-really-mean-it
     ceph osd pool rm pack.test.index pack.test.index --yes-i-really-really-mean-it
-    ceph osd erasure-code-profile rm packgw-ec42su64
+    ceph osd crush rule rm packgw-data-rep
     ceph osd crush rule rm packgw-index-rep
     aws --endpoint-url http://RGW_HOST:PORT s3 rb s3://packgw-test

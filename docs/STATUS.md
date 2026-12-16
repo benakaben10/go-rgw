@@ -8,7 +8,7 @@ Cap nhat: 2026-12-12. Thiet ke: `docs/DESIGN-go-gateway.md`, dinh dang luu tru: 
 | --- | --- |
 | Build, test | `go-rgw/dev` (Go 1.27.5, librados2 + librados-devel 19.2.7 tren `quay.io/ceph/ceph:v19.2.7`) |
 | Cum Ceph thu | service `ceph` trong `compose.yaml`: 1 mon, 1 mgr, 6 OSD tren HDD gia lap, 3 OSD nhanh cho index, 1 RGW cong 8000. Mac dinh `CLUSTER_PROFILE=prodlike` (tu 2026-12-15: DB/WAL tren HDD, tre 9 ms, 6 host ao, class `ssd`, cau hinh RGW/OSD cua prod, `docs/REPORT-prodlike.md`); `CLUSTER_PROFILE=legacy` cho cum cu (DB/WAL tren NVMe, class `nvme`) |
-| Pool | `pack.data.ec42` (EC 4+2, hdd), `pack.data.rep3` (hdd), `pack.index` (nvme) |
+| Pool | `pack.data.ec42` (EC 4+2, hdd), `pack.data.rep3` (hdd), `pack.index` (nvme). **Từ 2026-12-16 thiết kế chỉ dùng replica 3: `docs/DESIGN-rep3.md`** |
 | Gateway | service `packgw`, 3 instance, image `go-rgw/packgw:dev` |
 | HAProxy | service `haproxy`, cong 127.0.0.1:18080, map bucket -> `be_packgw`/`be_rgw` |
 | User dev | `cam-owner` (chu bucket `cam-45d`, `cam-7d`), `other-user`, `packgw-reader` (caps users=read;buckets=read) |
