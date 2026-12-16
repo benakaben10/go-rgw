@@ -1,8 +1,16 @@
 // s3bench: tai S3 giong nhau cho gateway va RGW goc (M4). Cung client AWS SDK Go v2, path-style,
-// HTTP, checksum chi khi bat buoc. Key dang camera/yyyymmddhhmmss/ngau-nhien.ts.
+// checksum chi khi bat buoc. Key dang camera/yyyymmddhhmmss/ngau-nhien.ts.
 //
 //	s3bench -mode put -endpoint http://haproxy:8080 -bucket cam-45d -size 102400 -c 64 -d 60s -keys out.keys
 //	s3bench -mode get -endpoint ... -bucket cam-45d -keys out.keys -c 32 -d 30s
+//
+// HTTPS: -endpoint https://haproxy:443 -cacert /src/dev/tls/out/ca.crt (TLS >= 1.3; neu khong co -cacert thi dung CA he thong).
+// Nhieu endpoint: -endpoint https://rgw1:443,https://rgw2:443,https://rgw3:443. Moi worker gan mot endpoint (xoay vong
+// theo chi so worker) nen -c ket noi chia deu cho cac endpoint; moi worker giu mot ket noi keep-alive.
+// Ket qua ghi so request thanh cong cua tung endpoint ("endpoint_ops").
+// Tai tron: -mix "bucket=min-max@trongso,..." (moi request chon mot co theo trong so; bo qua -bucket/-size/-maxsize);
+// ket qua co "classes" (so do rieng tung co) va so do gop. -interval 1m: them mot dong cho moi khoang
+// (nhan <label>-m<i>, truong "minute"); dong tong ghi cuoi cung.
 package main
 
 import (
@@ -10,6 +18,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +30,8 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,30 +43,175 @@ import (
 )
 
 type result struct {
-	Label    string  `json:"label"`
-	Mode     string  `json:"mode"`
-	Bucket   string  `json:"bucket"`
-	Size     int     `json:"size"`
-	Conc     int     `json:"concurrency"`
-	Seconds  float64 `json:"seconds"`
-	OK       int64   `json:"ok"`
-	Errors   int64   `json:"errors"`
-	Err503   int64   `json:"errors_503"`
-	MaxSize  int     `json:"max_size,omitempty"`
-	Rate     float64 `json:"rate,omitempty"`
-	OpsPerS  float64 `json:"ops_per_s"`
-	MBPerS   float64 `json:"mb_per_s"`
-	P50ms    float64 `json:"p50_ms"`
-	P90ms    float64 `json:"p90_ms"`
-	P99ms    float64 `json:"p99_ms"`
-	P999ms   float64 `json:"p999_ms"`
-	MaxMs    float64 `json:"max_ms"`
-	FirstErr string  `json:"first_error,omitempty"`
+	Label       string        `json:"label"`
+	Mode        string        `json:"mode"`
+	Bucket      string        `json:"bucket"`
+	Size        int           `json:"size"`
+	Conc        int           `json:"concurrency"`
+	Seconds     float64       `json:"seconds"`
+	OK          int64         `json:"ok"`
+	Errors      int64         `json:"errors"`
+	Err503      int64         `json:"errors_503"`
+	MaxSize     int           `json:"max_size,omitempty"`
+	Rate        float64       `json:"rate,omitempty"`
+	OpsPerS     float64       `json:"ops_per_s"`
+	MBPerS      float64       `json:"mb_per_s"`
+	P50ms       float64       `json:"p50_ms"`
+	P90ms       float64       `json:"p90_ms"`
+	P95ms       float64       `json:"p95_ms"`
+	P99ms       float64       `json:"p99_ms"`
+	P999ms      float64       `json:"p999_ms"`
+	MaxMs       float64       `json:"max_ms"`
+	FirstErr    string        `json:"first_error,omitempty"`
+	Minute      int           `json:"minute,omitempty"`
+	Classes     []classResult `json:"classes,omitempty"`
+	EndpointOps []int64       `json:"endpoint_ops,omitempty"`
+}
+
+type classResult struct {
+	Bucket  string  `json:"bucket"`
+	Min     int     `json:"min_size"`
+	Max     int     `json:"max_size"`
+	Weight  int     `json:"weight"`
+	OK      int64   `json:"ok"`
+	Errors  int64   `json:"errors"`
+	Err503  int64   `json:"errors_503"`
+	OpsPerS float64 `json:"ops_per_s"`
+	MBPerS  float64 `json:"mb_per_s"`
+	P50ms   float64 `json:"p50_ms"`
+	P95ms   float64 `json:"p95_ms"`
+	P99ms   float64 `json:"p99_ms"`
+	MaxMs   float64 `json:"max_ms"`
+}
+
+type class struct {
+	bucket   string
+	min, max int
+	weight   int
+}
+
+// rec: mot request da xong (thanh cong hoac loi).
+type rec struct {
+	off   time.Duration // luc bat dau, tinh tu start
+	d     time.Duration
+	cls   uint8
+	ep    uint8
+	bytes int32
+	err   uint8 // 0 ok, 1 loi, 2 loi 503
+}
+
+func parseMix(s string) ([]class, error) {
+	var cs []class
+	for _, it := range strings.Split(s, ",") {
+		b, rest, ok := strings.Cut(strings.TrimSpace(it), "=")
+		rng, w, ok2 := strings.Cut(rest, "@")
+		lo, hi, ok3 := strings.Cut(rng, "-")
+		if !ok || !ok2 || !ok3 {
+			return nil, fmt.Errorf("-mix: %q khong dung dang bucket=min-max@trongso", it)
+		}
+		mn, e1 := strconv.Atoi(lo)
+		mx, e2 := strconv.Atoi(hi)
+		wt, e3 := strconv.Atoi(w)
+		if e1 != nil || e2 != nil || e3 != nil || mn <= 0 || mx < mn || wt <= 0 {
+			return nil, fmt.Errorf("-mix: %q co so khong hop le", it)
+		}
+		cs = append(cs, class{b, mn, mx, wt})
+	}
+	return cs, nil
+}
+
+func newClient(ep, cacert, ak, sk string) (*s3.Client, error) {
+	tr := &http.Transport{MaxIdleConns: 4096, MaxIdleConnsPerHost: 4096, IdleConnTimeout: 90 * time.Second}
+	if strings.HasPrefix(ep, "https://") {
+		cfg := &tls.Config{MinVersion: tls.VersionTLS13}
+		if cacert != "" {
+			pem, err := os.ReadFile(cacert)
+			if err != nil {
+				return nil, err
+			}
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM(pem) {
+				return nil, fmt.Errorf("-cacert %s: khong doc duoc chung chi", cacert)
+			}
+			cfg.RootCAs = pool
+		}
+		tr.TLSClientConfig = cfg
+	}
+	return s3.New(s3.Options{
+		Region: "default", BaseEndpoint: aws.String(ep), UsePathStyle: true,
+		Credentials:                credentials.NewStaticCredentialsProvider(ak, sk, ""),
+		HTTPClient:                 &http.Client{Transport: tr, Timeout: 2 * time.Minute},
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+		RetryMaxAttempts:           1,
+	}), nil
+}
+
+func pctOf(all []time.Duration, p float64) float64 {
+	if len(all) == 0 {
+		return 0
+	}
+	i := int(p * float64(len(all)-1))
+	return float64(all[i].Microseconds()) / 1000
+}
+
+// summarize gom cac rec (da loc theo khoang) thanh mot result; secs la thoi luong cua khoang.
+func summarize(rs []rec, secs float64, cls []class, nep int) (res result) {
+	res.Seconds = secs
+	var all []time.Duration
+	var bytesN int64
+	per := make([][]time.Duration, len(cls))
+	cr := make([]classResult, len(cls))
+	for i, c := range cls {
+		cr[i] = classResult{Bucket: c.bucket, Min: c.min, Max: c.max, Weight: c.weight}
+	}
+	epOps := make([]int64, nep)
+	var cb = make([]int64, len(cls))
+	for _, r := range rs {
+		switch r.err {
+		case 0:
+			res.OK++
+			bytesN += int64(r.bytes)
+			all = append(all, r.d)
+			per[r.cls] = append(per[r.cls], r.d)
+			cr[r.cls].OK++
+			cb[r.cls] += int64(r.bytes)
+			epOps[r.ep]++
+		case 2:
+			res.Err503++
+			cr[r.cls].Err503++
+			fallthrough
+		default:
+			res.Errors++
+			cr[r.cls].Errors++
+		}
+	}
+	sort.Slice(all, func(a, b int) bool { return all[a] < all[b] })
+	res.OpsPerS = float64(res.OK) / secs
+	res.MBPerS = float64(bytesN) / 1e6 / secs
+	res.P50ms, res.P90ms, res.P95ms, res.P99ms, res.P999ms, res.MaxMs = pctOf(all, .5), pctOf(all, .9), pctOf(all, .95), pctOf(all, .99), pctOf(all, .999), pctOf(all, 1)
+	if nep > 1 {
+		res.EndpointOps = epOps
+	}
+	if len(cls) > 1 {
+		for i := range cr {
+			l := per[i]
+			sort.Slice(l, func(a, b int) bool { return l[a] < l[b] })
+			cr[i].OpsPerS = float64(cr[i].OK) / secs
+			cr[i].MBPerS = float64(cb[i]) / 1e6 / secs
+			cr[i].P50ms, cr[i].P95ms, cr[i].P99ms, cr[i].MaxMs = pctOf(l, .5), pctOf(l, .95), pctOf(l, .99), pctOf(l, 1)
+		}
+		res.Classes = cr
+	}
+	return
 }
 
 func main() {
 	mode := flag.String("mode", "put", "put | get")
-	endpoint := flag.String("endpoint", "http://haproxy:8080", "")
+	endpoint := flag.String("endpoint", "http://haproxy:8080", "mot hoac nhieu endpoint cach nhau dau phay (ket noi chia deu cho cac endpoint)")
+	cacert := flag.String("cacert", "", "file CA (PEM) tin cay cho endpoint https")
+	mixFlag := flag.String("mix", "", "put: tai tron nhieu bucket/co, dang bucket=min-max@trongso,...")
+	interval := flag.Duration("interval", 0, "them mot dong ket qua cho moi khoang thoi gian nay (0: khong)")
 	bucket := flag.String("bucket", "cam-45d", "")
 	ak := flag.String("ak", "DEVCAMOWNER000000001", "")
 	sk := flag.String("sk", "devcamownersecret00000000000000000000001", "")
@@ -72,18 +229,18 @@ func main() {
 	out := flag.String("json", "", "them ket qua (JSON lines) vao file nay")
 	flag.Parse()
 
-	tr := &http.Transport{MaxIdleConns: 4096, MaxIdleConnsPerHost: 4096, IdleConnTimeout: 90 * time.Second}
-	cli := s3.New(s3.Options{
-		Region: "default", BaseEndpoint: aws.String(*endpoint), UsePathStyle: true,
-		Credentials:                credentials.NewStaticCredentialsProvider(*ak, *sk, ""),
-		HTTPClient:                 &http.Client{Transport: tr, Timeout: 2 * time.Minute},
-		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
-		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
-		RetryMaxAttempts:           1,
-	})
+	var clis []*s3.Client
+	eps := strings.Split(*endpoint, ",")
+	for _, ep := range eps {
+		c, err := newClient(strings.TrimSpace(ep), *cacert, *ak, *sk)
+		if err != nil {
+			fail(err)
+		}
+		clis = append(clis, c)
+	}
 	ctx := context.Background()
 	if *mode == "lc1" { // dat rule het han 1 ngay cho ca bucket
-		_, err := cli.PutBucketLifecycleConfiguration(ctx, &s3.PutBucketLifecycleConfigurationInput{Bucket: bucket,
+		_, err := clis[0].PutBucketLifecycleConfiguration(ctx, &s3.PutBucketLifecycleConfigurationInput{Bucket: bucket,
 			LifecycleConfiguration: &types.BucketLifecycleConfiguration{Rules: []types.LifecycleRule{{
 				ID: aws.String("exp1"), Status: types.ExpirationStatusEnabled, Filter: &types.LifecycleRuleFilter{Prefix: aws.String("")},
 				Expiration: &types.LifecycleExpiration{Days: aws.Int32(1)}}}}})
@@ -92,6 +249,24 @@ func main() {
 		}
 		fmt.Println("da dat lifecycle 1 ngay cho", *bucket)
 		return
+	}
+	if *maxSize < *size {
+		*maxSize = *size
+	}
+	classes := []class{{*bucket, *size, *maxSize, 1}}
+	if *mixFlag != "" {
+		if *mode != "put" {
+			fail(fmt.Errorf("-mix chi dung cho put"))
+		}
+		var err error
+		if classes, err = parseMix(*mixFlag); err != nil {
+			fail(err)
+		}
+	}
+	totalW, maxBody := 0, 0
+	for _, c := range classes {
+		totalW += c.weight
+		maxBody = max(maxBody, c.max)
 	}
 	var keys []string
 	var kmu sync.Mutex
@@ -113,14 +288,11 @@ func main() {
 			keys = keys[:*maxKeys]
 		}
 	}
-	if *maxSize < *size {
-		*maxSize = *size
-	}
-	body := make([]byte, *maxSize)
+	body := make([]byte, maxBody)
 	rand.Read(body)
-	var okN, errN, err503, bytesN, cursor, slot atomic.Int64
+	var okN, cursor, slot atomic.Int64
 	var firstErr atomic.Value
-	lats := make([][]time.Duration, *conc)
+	recs := make([][]rec, *conc)
 	deadline := time.Now().Add(*dur)
 	start := time.Now()
 	var wg sync.WaitGroup
@@ -129,6 +301,8 @@ func main() {
 		go func(w int) {
 			defer wg.Done()
 			r := mrand.New(mrand.NewPCG(uint64(w), uint64(time.Now().UnixNano())))
+			epi := w % len(clis)
+			cli := clis[epi]
 			buf := make([]byte, 0, *size)
 			for time.Now().Before(deadline) && (*maxOps == 0 || okN.Load() < *maxOps) {
 				var err error
@@ -140,19 +314,33 @@ func main() {
 					}
 					time.Sleep(time.Until(at))
 				}
+				ci := 0
+				if len(classes) > 1 {
+					x := r.IntN(totalW)
+					for ci = 0; x >= classes[ci].weight; ci++ {
+						x -= classes[ci].weight
+					}
+				}
+				cl := classes[ci]
 				t0 := time.Now()
 				switch *mode {
 				case "put":
 					var rb [6]byte
 					rand.Read(rb[:])
 					k := fmt.Sprintf("cam-%05d/%s/%s.ts", r.IntN(*cams), time.Now().UTC().Format("20060102150405"), hex.EncodeToString(rb[:]))
-					b := body[:*size+r.IntN(*maxSize-*size+1)]
-					_, err = cli.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(k), Body: bytes.NewReader(b), ContentLength: aws.Int64(int64(len(b)))})
+					b := body[:cl.min+r.IntN(cl.max-cl.min+1)]
+					_, err = cli.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(cl.bucket), Key: aws.String(k), Body: bytes.NewReader(b), ContentLength: aws.Int64(int64(len(b)))})
 					if err == nil {
 						n = len(b)
-						kmu.Lock()
-						keys = append(keys, k)
-						kmu.Unlock()
+						if *keysPath != "" {
+							kmu.Lock()
+							if len(classes) > 1 {
+								keys = append(keys, cl.bucket+"\t"+k)
+							} else {
+								keys = append(keys, k)
+							}
+							kmu.Unlock()
+						}
 					}
 				case "get":
 					k := keys[r.IntN(len(keys))]
@@ -164,7 +352,7 @@ func main() {
 						k = keys[i]
 					}
 					var o *s3.GetObjectOutput
-					o, err = cli.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: aws.String(k)})
+					o, err = cli.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(cl.bucket), Key: aws.String(k)})
 					if err == nil {
 						buf = buf[:0]
 						bb := bytes.NewBuffer(buf)
@@ -174,51 +362,75 @@ func main() {
 						n = int(m)
 					}
 				}
-				d := time.Since(t0)
+				rc := rec{off: t0.Sub(start), d: time.Since(t0), cls: uint8(ci), ep: uint8(epi), bytes: int32(n)}
 				if err != nil {
-					errN.Add(1)
+					rc.err = 1
 					var re interface{ HTTPStatusCode() int }
 					if errors.As(err, &re) && re.HTTPStatusCode() == http.StatusServiceUnavailable {
-						err503.Add(1)
+						rc.err = 2
 					}
 					firstErr.CompareAndSwap(nil, err.Error())
-					continue
+				} else {
+					okN.Add(1)
 				}
-				okN.Add(1)
-				bytesN.Add(int64(n))
-				lats[w] = append(lats[w], d)
+				recs[w] = append(recs[w], rc)
 			}
 		}(w)
 	}
 	wg.Wait()
 	el := time.Since(start).Seconds()
-	var all []time.Duration
-	for _, l := range lats {
+	var all []rec
+	for _, l := range recs {
 		all = append(all, l...)
 	}
-	sort.Slice(all, func(a, b int) bool { return all[a] < all[b] })
-	pct := func(p float64) float64 {
-		if len(all) == 0 {
-			return 0
+	fill := func(res *result) {
+		res.Label, res.Mode, res.Bucket, res.Size, res.Conc, res.Rate = *label, *mode, classes[0].bucket, classes[0].min, *conc, *rate
+		if len(classes) > 1 {
+			res.Bucket, res.Size = "mix", 0
 		}
-		i := int(p * float64(len(all)-1))
-		return float64(all[i].Microseconds()) / 1000
+		if classes[0].max > classes[0].min && len(classes) == 1 {
+			res.MaxSize = classes[0].max
+		}
+		if e := firstErr.Load(); e != nil {
+			res.FirstErr = e.(string)
+		}
 	}
-	res := result{Label: *label, Mode: *mode, Bucket: *bucket, Size: *size, Conc: *conc, Seconds: el, OK: okN.Load(), Errors: errN.Load(), Err503: err503.Load(), Rate: *rate,
-		OpsPerS: float64(okN.Load()) / el, MBPerS: float64(bytesN.Load()) / 1e6 / el,
-		P50ms: pct(.5), P90ms: pct(.9), P99ms: pct(.99), P999ms: pct(.999), MaxMs: pct(1)}
-	if *maxSize > *size {
-		res.MaxSize = *maxSize
+	var lines [][]byte
+	if *interval > 0 {
+		n := int(el / interval.Seconds())
+		if float64(n)*interval.Seconds() < el-1 {
+			n++
+		}
+		by := make([][]rec, n)
+		for _, r := range all {
+			i := min(int(r.off / *interval), n-1)
+			by[i] = append(by[i], r)
+		}
+		for i := range by {
+			secs := interval.Seconds()
+			if i == n-1 && el < float64(i+1)*secs {
+				secs = el - float64(i)*secs
+			}
+			res := summarize(by[i], secs, classes, len(clis))
+			fill(&res)
+			res.Label, res.Minute = fmt.Sprintf("%s-m%d", *label, i+1), i+1
+			j, _ := json.Marshal(res)
+			lines = append(lines, j)
+		}
 	}
-	if e := firstErr.Load(); e != nil {
-		res.FirstErr = e.(string)
-	}
+	res := summarize(all, el, classes, len(clis))
+	fill(&res)
 	j, _ := json.Marshal(res)
-	fmt.Println(string(j))
+	lines = append(lines, j)
+	for _, l := range lines {
+		fmt.Println(string(l))
+	}
 	if *out != "" {
 		f, err := os.OpenFile(*out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err == nil {
-			f.Write(append(j, '\n'))
+			for _, l := range lines {
+				f.Write(append(l, '\n'))
+			}
 			f.Close()
 		}
 	}
