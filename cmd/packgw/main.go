@@ -132,15 +132,16 @@ func run(cfgPath string, log *slog.Logger) error {
 	go buckets.Watch(cfgPath, 5*time.Second, log, stop)
 
 	srv := &s3api.Server{
-		Buckets:       buckets,
-		Verifier:      &auth.Verifier{Creds: auth.NewCachedCredentials(rgwAdmin, cfg.RGW.CacheTTL, cfg.RGW.NegativeTTL), Skew: cfg.ClockSkew},
-		Owners:        auth.NewCachedOwners(rgwAdmin, cfg.RGW.CacheTTL, cfg.RGW.NegativeTTL),
-		Backend:       backend,
-		RGW:           proxy,
-		MaxObjectSize: cfg.Limits.MaxObjectSize,
-		Health:        health,
-		Log:           log,
-		Registry:      reg,
+		Buckets:          buckets,
+		Verifier:         &auth.Verifier{Creds: auth.NewCachedCredentials(rgwAdmin, cfg.RGW.CacheTTL, cfg.RGW.NegativeTTL), Skew: cfg.ClockSkew},
+		Owners:           auth.NewCachedOwners(rgwAdmin, cfg.RGW.CacheTTL, cfg.RGW.NegativeTTL),
+		Backend:          backend,
+		RGW:              proxy,
+		MaxObjectSize:    cfg.Limits.MaxObjectSize,
+		MaxInflightBytes: cfg.Limits.MaxInflightBytes,
+		Health:           health,
+		Log:              log,
+		Registry:         reg,
 	}
 	srv.Init(cfg.Limits.MaxInflightPuts)
 

@@ -16,8 +16,9 @@ rgw:
   negative_cache_ttl: 10s
   timeout: 10s
 limits:
-  max_object_size: 8388608     # camera that ghi 2-4 MB/object; 4 MiB (mac dinh) se tu choi object > 4 MiB. RAM toi da ~ max_inflight_puts x 8 MiB = 512 MiB
-  max_inflight_puts: 64
+  max_object_size: 8388608       # clip 30 s nang 2-4 MB; object lon hon bi tu choi (400)
+  max_inflight_puts: 1024        # so PUT dong thoi; clip 2 s/5 s can nhieu ket noi hon clip 30 s
+  max_inflight_bytes: 1073741824 # RAM dem body PUT: cap theo kich thuoc clip (256 KiB cho clip 2 s, 4 MiB cho clip 30 s)
 blob:
   lanes: 4
 expiry:

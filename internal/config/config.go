@@ -74,6 +74,8 @@ type Expiry struct {
 type Limits struct {
 	MaxObjectSize   int64 `yaml:"max_object_size"`
 	MaxInflightPuts int   `yaml:"max_inflight_puts"`
+	// MaxInflightBytes: tong bo nho dem body PUT (0: max_inflight_puts*max_object_size).
+	MaxInflightBytes int64 `yaml:"max_inflight_bytes"`
 }
 
 // Bucket la rule cua mot bucket camera.
@@ -139,7 +141,7 @@ func (c *Config) validate() error {
 	if c.RGW.Endpoint == "" || c.RGW.AdminAccessKey == "" || c.RGW.adminSecretKey == "" {
 		return errors.New("thieu rgw.endpoint, rgw.admin_access_key hoac bien PACKGW_RGW_ADMIN_SECRET_KEY")
 	}
-	if c.Limits.MaxObjectSize <= 0 || c.Limits.MaxInflightPuts <= 0 {
+	if c.Limits.MaxObjectSize <= 0 || c.Limits.MaxInflightPuts <= 0 || c.Limits.MaxInflightBytes < 0 {
 		return errors.New("limits phai duong")
 	}
 	return validateBuckets(c.Buckets)

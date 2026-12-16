@@ -55,21 +55,28 @@ type Server struct {
 	// RGW nhan nguyen ven cac request co ngay trong key truoc moc chuyen doi.
 	RGW           http.Handler
 	MaxObjectSize int64
-	Health        func(context.Context) error
-	Log           *slog.Logger
-	Registry      *prometheus.Registry
+	// MaxInflightBytes gioi han tong bo nho dem body PUT (0: maxInflightPuts*MaxObjectSize).
+	MaxInflightBytes int64
+	Health           func(context.Context) error
+	Log              *slog.Logger
+	Registry         *prometheus.Registry
 
 	putSlots chan struct{}
-	bufPool  sync.Pool
+	bufs     putBuffers
 	reqs     *prometheus.CounterVec
 	lat      *prometheus.HistogramVec
 	once     sync.Once
 }
 
-// Init chuan bi Server; maxInflightPuts gioi han PUT dong thoi (va bo nho = maxInflightPuts*MaxObjectSize).
+// Init chuan bi Server; maxInflightPuts gioi han so PUT dong thoi, MaxInflightBytes gioi han bo nho dem.
+// Bo dem cap theo Content-Length (lop kich thuoc), nen clip nho khong chiem MaxObjectSize.
 func (s *Server) Init(maxInflightPuts int) {
 	s.putSlots = make(chan struct{}, maxInflightPuts)
-	s.bufPool.New = func() any { b := make([]byte, 0, s.MaxObjectSize); return &b }
+	budget := s.MaxInflightBytes
+	if budget <= 0 {
+		budget = int64(maxInflightPuts) * s.MaxObjectSize
+	}
+	s.bufs.init(s.MaxObjectSize, budget)
 	s.reqs = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "packgw_requests_total", Help: "So request theo thao tac va ma HTTP.",
 	}, []string{"op", "code"})
@@ -247,15 +254,19 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, reqID string, b *co
 		}
 		wantMD5 = d
 	}
-	select { // gioi han bo nho: moi PUT giu toi da MaxObjectSize
+	select { // gioi han so PUT dong thoi
 	case s.putSlots <- struct{}{}:
 		defer func() { <-s.putSlots }()
 	default:
 		writeError(w, r, reqID, errSlowDown)
 		return
 	}
-	bp := s.bufPool.Get().(*[]byte)
-	defer s.bufPool.Put(bp)
+	bp, class, ok := s.bufs.get(size) // gioi han bo nho: tinh theo lop kich thuoc cua body
+	if !ok {
+		writeError(w, r, reqID, errSlowDown)
+		return
+	}
+	defer s.bufs.put(bp, class)
 	buf := (*bp)[:size]
 	var checksum auth.Checksum
 	var hasChecksum bool

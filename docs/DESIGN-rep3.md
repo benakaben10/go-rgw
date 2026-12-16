@@ -69,8 +69,9 @@ Gateway (`packgw.yaml`):
     rados:
       balance_reads: true
     limits:
-      max_object_size: 8388608     # object 2–4 MB
-      max_inflight_puts: 64        # RAM đệm tối đa ~512 MiB mỗi instance
+      max_object_size: 8388608        # clip 30 s nặng 2–4 MB
+      max_inflight_puts: 1024         # số PUT đồng thời
+      max_inflight_bytes: 1073741824  # RAM đệm body tối đa 1 GiB mỗi instance, cấp theo kích thước clip
     blob:
       lanes: 4
     buckets:
@@ -87,14 +88,42 @@ Không đổi BlueStore.
 - 64 MiB: ~10 triệu blob/ngày, ít object và ít thao tác xoá hơn 4 lần; ảnh hưởng tới GET object 2–4 MB chưa đo.
   Nên đo trước khi chọn cho bucket camera object lớn.
 
-## 7. Khi hỏng
+## 7. Clip 2 s, 5 s và 30 s
+
+Cùng bitrate (2–4 MB / 30 s ≈ 0,1 MB/s), độ dài clip chỉ đổi kích thước và số object, không đổi số byte ghi:
+
+| Clip | Kích thước | Object / camera / ngày | PUT/s cho 10.000 camera | Object mỗi blob 16 MiB | Khoá index / camera / ngày |
+| --- | --- | --- | --- | --- | --- |
+| 2 s | 130–270 KB | 43.200 | 5.000 | ~80 | 43.200 |
+| 5 s | 330–670 KB | 17.280 | 2.000 | ~32 | 17.280 |
+| 30 s | 2–4 MB | 2.880 | 333 | ~5 | 2.880 |
+
+Thiết kế xử lý từng cỡ như sau:
+
+- **Bộ nhớ đệm PUT cấp theo kích thước clip** (`internal/s3api/putbuf.go`): lớp luỹ thừa 2 từ 64 KiB tới `max_object_size`.
+  Clip 2 s chiếm 256 KiB, clip 5 s chiếm 512 KiB–1 MiB, clip 30 s chiếm 4 MiB. Trước đây mọi PUT chiếm nguyên `max_object_size` (8 MiB),
+  nên 1 GiB RAM chỉ nhận được 128 PUT cùng lúc; nay nhận được 4.096 clip 2 s hoặc 256 clip 30 s.
+  Giới hạn bằng `limits.max_inflight_bytes`; vượt thì trả 503 SlowDown.
+- **Gom lô** (1 MiB hoặc 2 ms): clip 2 s và 5 s được gom nhiều object vào một lần ghi HDD (đây là chỗ gateway tiết kiệm IO so với RGW);
+  clip 30 s lớn hơn một lô nên mỗi object là một lần ghi, giống RGW.
+- **Index**: mỗi camera mỗi ngày một object omap. Clip 2 s tạo 43.200 khoá/ngày, dưới ngưỡng cảnh báo 200.000 khoá của Ceph.
+  Dung lượng index ~100 MiB cho mỗi triệu object mỗi bản sao: 10.000 camera clip 2 s lưu 30 ngày ≈ 1,3 TiB mỗi bản sao (3,9 TiB thô trên SSD);
+  clip 30 s cùng điều kiện ≈ 86 GiB mỗi bản sao.
+- **Key**: `{camera}/{yyyymmddhhmmss}/{rest}` phân biệt được clip 2 s vì thời gian tính tới giây. Hai clip trùng camera và trùng giây bắt đầu
+  phải khác phần `{rest}`.
+- **Bucket**: nên tách mỗi độ dài clip một bucket (thời gian lưu, kích thước blob và số liệu theo dõi riêng). Chung một bucket vẫn chạy được.
+
+Lợi thế của gateway so với RGW lớn nhất ở clip 2 s (ít lần ghi HDD, ít object RADOS, xoá nhanh), nhỏ nhất ở clip 30 s.
+Số đo riêng cho ba cỡ clip trên replica 3: xem mục kết quả bổ sung trong `docs/REPORT-prodlike.md` khi đo xong.
+
+## 8. Khi hỏng
 
 - Mất 1 host: mọi PG còn 2 bản sao ≥ `min_size`, ghi đọc bình thường; recovery chép lại dữ liệu lên các HDD còn lại và làm chậm ghi.
 - Mất 2 host cùng lúc: PG có 2 bản sao trên 2 host đó dừng nhận IO. Gateway chờ librados tới `op_timeout` (30 s) rồi trả 500; camera phải gửi lại.
   Nhờ kiểm tra trùng (`dedupe: check`), gửi lại object đã ghi thành công vẫn nhận 200.
 - So với EC 4+2: rep3 chịu được mất 1 host mà không cần host dự phòng, và đọc không phải ghép mảnh.
 
-## 8. Việc tiếp theo
+## 9. Việc tiếp theo
 
 1. Đo trên prod bằng pool `pack.test.data.rep3` riêng (`docs/DEPLOY.md`), nhất là ghi liên tục 10 phút ở 50%/80% tải.
 2. Đo tải cố định 10 phút cho packgw rep3 trên cụm dev, và so blob 16 MiB với 64 MiB cho object 2–4 MB.
