@@ -7,7 +7,7 @@
 #     osd.6-8: 3 o nhanh class ssd o 3 host ao khac nhau (gorgw-h0..h2): pool index/meta, rule class ssd, failure domain host.
 #     Cau hinh RGW/OSD cua prod (rgw_override_bucket_index_max_shards 257, lc/gc, objecter...). BlueStore mac dinh.
 #   legacy: cum dev cu (DB/WAL tren /dev/gorgw-db*, class nvme, failure domain osd, cau hinh RGW mac dinh).
-#   1 mon, 1 mgr, 1 RGW. Lan dau: tao cum, pool, user. Cac lan sau: chi khoi dong lai daemon.
+#   1 mon, 1 mgr, 1 RGW (HTTP :8000; 3 RGW TLS :443 chay o container rgw1..3, xem rgw-tls.sh). Lan dau: tao cum, pool, user. Cac lan sau: chi khoi dong lai daemon.
 set -euo pipefail
 PROFILE=${CLUSTER_PROFILE:-prodlike}
 HDDS=(/dev/gorgw-hdd0 /dev/gorgw-hdd1 /dev/gorgw-hdd2 /dev/gorgw-hdd3 /dev/gorgw-hdd4 /dev/gorgw-hdd5)
@@ -191,6 +191,10 @@ fi
 # Xuat cau hinh cho client (ten mien noi bo cua compose).
 mkdir -p $EXPORT
 cp $CONF /etc/ceph/ceph.client.packgw.keyring /etc/ceph/ceph.client.admin.keyring $EXPORT/
+# Keyring cho 3 RGW tu phuc vu TLS (container rgw1..3, dev/cluster/rgw-tls.sh). Tao neu chua co, cum cu cung co.
+for n in 1 2 3; do
+  ceph auth get-or-create client.rgw.rgw$n mon 'allow rw' osd 'allow rwx' > $EXPORT/ceph.client.rgw.rgw$n.keyring
+done
 chmod 644 $EXPORT/*
 log "cho PG active+clean"
 for _ in $(seq 1 180); do

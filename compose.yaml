@@ -60,7 +60,21 @@ services:
   haproxy:
     image: haproxy:3.2
     depends_on: [packgw]
-    ports: ["127.0.0.1:18080:8080"]
+    ports: ["127.0.0.1:18080:8080"]   # chi HTTP; cong 443 (TLS) chi mo trong mang compose, khong publish ra host
     volumes:
       - ./deploy/dev/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
       - ./deploy/dev/buckets.map:/usr/local/etc/haproxy/buckets.map:ro
+      - ./dev/tls/out/haproxy.pem:/usr/local/etc/haproxy/certs/haproxy.pem:ro   # sinh bang dev/tls/gen.sh
+  # 3 RGW tu phuc vu TLS tren cong 443, khong qua HAProxy (docs/TEST-PLAN.md muc 3). Cung cum/zone/pool voi RGW
+  # trong container ceph (ceph:8000, van dung cho admin API va test cu). Khong publish cong ra host.
+  rgw1: &rgw-tls
+    image: quay.io/ceph/ceph:v19.2.7
+    hostname: rgw1
+    depends_on: {ceph: {condition: service_healthy}}
+    entrypoint: ["/bin/bash", "/cluster/rgw-tls.sh"]
+    volumes:
+      - ./dev/cluster:/cluster:ro
+      - ./dev/tls/out:/tls:ro
+      - ceph-export:/etc/ceph:ro
+  rgw2: {<<: *rgw-tls, hostname: rgw2}
+  rgw3: {<<: *rgw-tls, hostname: rgw3}
