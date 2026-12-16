@@ -240,3 +240,47 @@ func TestExpiry(t *testing.T) {
 		t.Fatalf("phai xoa it nhat 3 blob (3 cua so gio), xoa %d", stt.Blobs)
 	}
 }
+
+// Khoang dem truoc khi xoa blob la min(cua so, 1 gio): blob cua cua so W bi xoa o lan chay dau tien
+// sau (ket thuc W + N ngay + 1 gio), ca voi cua so ngay lan cua so gio. Truoc moc do blob phai con.
+func TestExpiryGrace(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, win := range []string{"day", "hour"} {
+		t.Run(win, func(t *testing.T) {
+			b := bucket(t, "pack.data.rep3", win, 1)
+			d0 := time.Now().UTC().Add(-96 * time.Hour).Truncate(24 * time.Hour).Add(30 * time.Minute) // dau cua so
+			st := e.store("gwG"+win, func() time.Time { return d0 })
+			key := fmt.Sprintf("cam-0/%s/a.ts", d0.Format("20060102150405"))
+			k, _ := b.Pattern.Parse(key)
+			if err := st.Put(ctx, b, k, obj([]byte(key), d0)); err != nil {
+				t.Fatal(err)
+			}
+			st.Blobs.Close()
+			pool, _, _ := e.pools.Get(ctx, b.DataPool)
+			blobs := func() int {
+				n, err := pool.CountPrefix("blob." + b.Name + ".")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			_, wend, err := blob.WindowRange(blob.Window(d0, win == "hour"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			due := wend.Add(b.Retention()).Add(time.Hour)
+			clock := due.Add(-time.Minute)
+			job := &expiry.Job{Index: e.idx, Data: e.pools, Buckets: config.NewBuckets(nil), Instance: "gwG" + win, Log: log,
+				DeleteConcurrency: 4, Now: func() time.Time { return clock }}
+			if stt, err := job.RunBucket(ctx, b); err != nil || blobs() != 1 {
+				t.Fatalf("truoc moc (ket thuc cua so + luu + 1 gio) blob phai con: %+v %v con %d", stt, err, blobs())
+			}
+			clock = due
+			if stt, err := job.RunBucket(ctx, b); err != nil || stt.Blobs != 1 || blobs() != 0 {
+				t.Fatalf("tai moc blob phai bi xoa: %+v %v con %d", stt, err, blobs())
+			}
+		})
+	}
+}

@@ -44,13 +44,12 @@ for clip in ('2s', '5s', '30s'):
             cs = [cli[l] for l in runs]; os_ = [(osd[l], cli[l]) for l in runs if l in osd]
             print(f"| {clip} | **{name} TB** | {len(runs)} lan | **{f1(S.mean(x['ops_per_s'] for x in cs))}** | {f1(S.mean(x['mb_per_s'] for x in cs))} | {f0(S.mean(x['p50_ms'] for x in cs))} | {f0(S.mean(x['p90_ms'] for x in cs))} | **{f0(S.mean(x['p99_ms'] for x in cs))}** | {f0(max(x['max_ms'] for x in cs))} | {sum(x['errors'] for x in cs)} | {f2(S.mean(o['hdd_r_ios'] / (x['ok'] or 1) for o, x in os_)) if os_ else ''} | {f0(S.mean(o['hdd_r_bytes'] / (x['ok'] or 1) / 1024 for o, x in os_)) if os_ else ''} |")
 print('\n## Tai co dinh 10 phut (10 x 60 s), theo phut\n')
-for t in ('gw', 'rgw'):
-    for clip in ('2s', '5s', '30s'):
-        for pct in (50, 80):
-            tag = f'sus-{t}-{clip}-{pct}'; ms = [cli.get(f'{tag}-m{i}') for i in range(1, 11)]; ms = [m for m in ms if m]
+SUS = sorted({re.sub(r'-m\d+$', '', l) for l in cli if re.fullmatch(r'sus-.*-m\d+', l)})
+for tag in SUS:
+            t, clip, pct = tag.split('-')[1:4]; pct = re.match(r'\d+', pct).group(); ms = [cli.get(f'{tag}-m{i}') for i in range(1, 11)]; ms = [m for m in ms if m]
             if not ms: continue
             o = osd.get(tag) or {}; g = gw.get(tag) or {}; pm = o.get('per_min', []); cb = o.get('iocost_busy_per_min', [])
-            print(f"\n{'packgw rep3' if t == 'gw' else 'RGW rep3'}, clip {clip}, {pct}% (dat {ms[0].get('rate')} object/s, c toi da {ms[0]['concurrency']}):\n")
+            print(f"\n{'packgw rep3' if t == 'gw' else 'RGW rep3'}, clip {clip}, {pct}% [{tag}] (dat {ms[0].get('rate')} object/s, c toi da {ms[0]['concurrency']}):\n")
             print('| Phut | object/s | MB/s | p50 ms | p99 ms | max ms | loi | 503 | %util HDD | iocost busy % | HDD ghi MB/s |\n' + '|' + ' --- |' * 11)
             for i, m in enumerate(ms):
                 u = pm[i] if i < len(pm) else {}
@@ -58,3 +57,22 @@ for t in ('gw', 'rgw'):
             n = sum(m['ok'] for m in ms) or 1; ap = appends(g)
             print(f"\nCa lan: {len(ms)} phut, {sum(m['ok'] for m in ms)} object, loi {sum(m['errors'] for m in ms)}, 503 phia gateway {g.get('put_503', '')}; IO ghi HDD/object {f2(o['hdd_w_ios'] / n) if o else ''}; "
                   f"commit (osd perf) avg {f1(o.get('osdperf_commit_ms_avg'))} ms, p95 {o.get('osdperf_commit_ms_p95')} ms, max {o.get('osdperf_commit_ms_max')} ms; object/append {f1(n / ap) if ap else ''}; RSS max 1 instance {f0(g.get('rss_max_one_mib'))} MiB")
+print('\n## Quet blob.lanes x batch_bytes sau khi co pickLane (60 s, moi o 1 lan)\n')
+LH = ('| Clip | Gateway | c | lanes | batch MiB | object/s | MB/s | p50 ms | p99 ms | max ms | loi | 503 | IO ghi HDD/object | commit (osd perf) ms | object/append | RSS max 1 instance MiB |\n' + '|' + ' --- |' * 16)
+def lrow(clip, g, c, l, bm, lab):
+    x = cli.get(lab)
+    if not x: return None
+    o = osd.get(lab) or {}; gg = gw.get(lab) or {}; n = x['ok'] or 1; ap = appends(gg)
+    return (f"| {clip} | {g} | {c} | {l} | {bm} | {f1(x['ops_per_s'])} | {f1(x['mb_per_s'])} | {f0(x['p50_ms'])} | {f0(x['p99_ms'])} | {f0(x['max_ms'])} | {x['errors']} | {x.get('errors_503', 0)} | "
+            f"{f2(o['hdd_w_ios'] / n) if o else ''} | {f1(o.get('osdperf_commit_ms_avg'))} | {f1(n / ap) if ap and g != 'RGW' else ''} | {f0(gg.get('rss_max_one_mib')) if g != 'RGW' else ''} |")
+for clip in ('2s', '5s', '30s'):
+    rows = []
+    for g in (1, 3):
+        for c in (64, 256):
+            rows.append(lrow(clip, 'RGW', c, '', '', f'lane-rgw-{clip}-c{c}-g{g}'))
+            for l in (4, 8, 16):
+                for bm in (1, 4): rows.append(lrow(clip, f'{g} packgw', c, l, bm, f'lane-{g}gw-{clip}-c{c}-l{l}-b{bm}'))
+    rows = [r for r in rows if r]
+    if rows: print(LH + '\n' + '\n'.join(rows) + '\n')
+print('\n## PUT clip 2 s (c=64, 20 s) khi job het han dang xoa blob\n\n' + PH)
+for l in sorted(l for l in cli if l.startswith('exp-put-')): print(putrow('packgw', l))

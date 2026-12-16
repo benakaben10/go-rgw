@@ -7,8 +7,10 @@
 #                           Sau lan 1: GET nguoi (3 lan xen ke) tren key vua ghi. Xoa du lieu sau moi lan.
 #   onegw                   1 gateway, c=256: RSS va 503 cua bo dem PUT theo lop kich thuoc (clip 2 s, clip 30 s)
 #   sus:2s sus:5s sus:30s   tai co dinh 10 phut (10 x 60 s) o 50% va 80% object/s toi da cua packgw rep3
+#   lanes:2s lanes:5s       quet blob.lanes 4/8/16 x batch_bytes 1/4 MiB, c=64 va 256, 1 va 3 gateway (LANE_GWS, LANE_CS, LANE_LANES, LANE_BATCH)
+#   expimpact               PUT clip 2 s trong luc job het han xoa ~235 blob 64 MiB
 #   reclaim                 tra dia trong cho may (bench/prodlike-reclaim.sh)
-# Bien: ROUNDS (2), SUS_BATCH_<clip> (byte, cau hinh batch cho tai co dinh), SUS_TARGETS ("gw", them "rgw" neu can),
+# Bien: ROUNDS (2), SUS_BATCH_<clip> (byte), SUS_LANES, SUS_GWS, SUS_SUFFIX (hau to nhan) cho tai co dinh, SUS_TARGETS ("gw", them "rgw" neu can),
 #   SUS_MAX_<gw|rgw>_<clip> (object/s toi da; mac dinh lay tu ket qua put).
 # Ket qua: bench/results/prodlike-clips.jsonl (client), prodlike-clips-osd.jsonl (HDD/OSD), prodlike-clips-gw.jsonl
 #   (503, so lan append, RSS cua packgw). Bang: python3 bench/prodlike-clips-summary.py
@@ -30,18 +32,21 @@ rgw_purge() { # $1 bucket (CHI dev): "bucket rm --purge-objects" chi xoa ~20 obj
   $DC exec -T dev go run ./tools/devseed >/dev/null; log "da xoa va tao lai $1"
 }
 
-# set_gw <so instance> <batch_bytes>: sua blob.batch_bytes (ghi tai cho, giu inode cua bind mount) roi khoi dong lai packgw
+# set_gw <so instance> <batch_bytes> [lanes=4]: sua blob.batch_bytes va blob.lanes (ghi tai cho, giu inode cua bind mount)
+# roi khoi dong lai packgw
 CUR=""
 set_gw() {
-  [ "$CUR" = "$1:$2" ] && return
-  python3 - "$CFG" "$2" <<'PY'
+  local lanes=${3:-4}
+  [ "$CUR" = "$1:$2:$lanes" ] && return
+  python3 - "$CFG" "$2" "$lanes" <<'PY'
 import re, sys
-p, v = sys.argv[1], sys.argv[2]; s = open(p).read()
-s2, n = re.subn(r'(?m)^(  batch_bytes: )\d+', r'\g<1>' + v, s); assert n == 1
-open(p, 'w').write(s2)
+p, v, l = sys.argv[1:4]; s = open(p).read()
+s, n = re.subn(r'(?m)^(  batch_bytes: )\d+', r'\g<1>' + v, s); assert n == 1
+s, n = re.subn(r'(?m)^(  lanes: )\d+', r'\g<1>' + l, s); assert n == 1
+open(p, 'w').write(s)
 PY
   $DC up -d --scale packgw=$1 packgw >/dev/null 2>&1; $DC restart packgw >/dev/null 2>&1; sleep 20
-  CUR="$1:$2"; log "packgw x$1, batch_bytes=$2"
+  CUR="$1:$2:$lanes"; log "packgw x$1, batch_bytes=$2, lanes=$lanes"
 }
 gwsnap() { # $1 file: RSS (/proc tren may chu) + metric cua tung instance packgw
   local id pid ip
@@ -130,18 +135,41 @@ sus_loop() { # $1 nhan $2 bucket $3 clip $4 rate: 10 phut, moi phut mot dong ket
 }
 step_sus() { # $1 clip: 50% va 80% object/s toi da (lay tu cac lan put cung cau hinh)
   local clip=$1 t pct max rate b ref v
-  v=SUS_BATCH_$clip; local batch=${!v:-1048576}
-  set_gw 3 $batch
+  v=SUS_BATCH_$clip; local batch=${!v:-1048576} lanes=${SUS_LANES:-4} sfx=${SUS_SUFFIX:-}
+  set_gw ${SUS_GWS:-3} $batch $lanes
   for t in ${SUS_TARGETS:-gw}; do
     if [ $t = gw ]; then b=clip-$clip-r3; ref=put-gw-$clip-c; else b=rgw-clip-$clip-r3; ref=put-rgw-$clip-c; fi
     v=SUS_MAX_${t}_$clip; max=${!v:-$(maxops $ref)}
     for pct in ${SUS_PCTS:-50 80}; do
       rate=$(python3 -c "print(round($max*$pct/100, 2))")
-      log "sustained $t $clip $pct%: max $max object/s -> $rate object/s (batch_bytes $batch)"
-      cmeasure sus-$t-$clip-$pct sus_loop sus-$t-$clip-$pct $b $clip $rate
+      log "sustained $t $clip $pct%: max $max object/s -> $rate object/s (batch_bytes $batch, lanes $lanes)"
+      cmeasure sus-$t-$clip-$pct$sfx sus_loop sus-$t-$clip-$pct$sfx $b $clip $rate
       purge_clip $clip
     done
   done
+}
+step_lanes() { # $1 clip: quet blob.lanes x batch_bytes (sau khi co pickLane: chon lan it viec nhat), 1 va 3 gateway
+  local clip=$1 g c l bm
+  for g in ${LANE_GWS:-1 3}; do for c in ${LANE_CS:-64 256}; do
+    put lane-rgw-$clip-c$c-g$g rgw-clip-$clip-r3 $clip $c
+    for l in ${LANE_LANES:-4 8 16}; do for bm in ${LANE_BATCH:-1 4}; do
+      set_gw $g $((bm << 20)) $l
+      put lane-${g}gw-$clip-c$c-l$l-b$bm clip-$clip-r3 $clip $c
+    done; done
+    set_gw 3 1048576 4; purge_clip $clip
+  done; done
+}
+step_expimpact() { # PUT clip 2 s (c=64, 20 s) khi khong co va khi co job het han dang xoa ~235 blob 64 MiB (5.000 x 3 MB, rep3)
+  local v=SUS_BATCH_2s; set_gw 3 ${!v:-1048576} ${SUS_LANES:-4}
+  $DC exec -T dev sh -c 'go build -o /tmp/expirybench ./tools/expirybench; rm -f /tmp/go-expire'
+  ( $DC exec -T dev /tmp/expirybench -pool pack.data.rep3 -n ${EXPN:-5000} -size 3000000 -c 64 -wait /tmp/go-expire > $RAW/clips-expimpact.txt 2>&1 ) &
+  local eb=$!
+  until grep -q "ghi xong" $RAW/clips-expimpact.txt 2>/dev/null || ! kill -0 $eb 2>/dev/null; do sleep 2; done; sleep 30
+  PUTDUR=20s put exp-put-2s-khong-job clip-2s-r3 2s 64
+  ( sleep ${EXPDELAY:-12}; $DC exec -T dev touch /tmp/go-expire ) &   # measure chup bo dem ~7 s truoc khi s3bench chay
+  PUTDUR=20s put exp-put-2s-trong-luc-job clip-2s-r3 2s 64
+  wait $eb; cat $RAW/clips-expimpact.txt | tee -a $RES-expiry.txt
+  purge_clip 2s
 }
 step_reclaim() { bench/prodlike-reclaim.sh; }
 $DC exec -T dev sh -c 'go build -o /tmp/s3bench ./tools/s3bench'
