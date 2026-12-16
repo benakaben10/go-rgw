@@ -30,7 +30,7 @@ type Job struct {
 	Instance string
 	Log      *slog.Logger
 	Now      func() time.Time
-	// Interval ghi de chu ky (0: moi gio cho bucket nhom theo gio, moi ngay cho bucket nhom theo ngay).
+	// Interval ghi de chu ky (0: moi gio).
 	Interval          time.Duration
 	LockTTL           time.Duration
 	DeleteConcurrency int
@@ -65,6 +65,11 @@ func windowDur(b *config.Bucket) time.Duration {
 	return 24 * time.Hour
 }
 
+// grace la khoang dem truoc khi xoa: mot cua so, nhung khong qua 1 gio.
+func grace(b *config.Bucket) time.Duration {
+	return min(windowDur(b), time.Hour)
+}
+
 // Run lap lich cho moi bucket toi khi ctx bi huy.
 func (j *Job) Run(ctx context.Context) {
 	next := map[string]time.Time{}
@@ -80,7 +85,7 @@ func (j *Job) Run(ctx context.Context) {
 			}
 			iv := j.Interval
 			if iv == 0 {
-				iv = windowDur(b)
+				iv = time.Hour // quet manifest re; chay moi gio de du lieu khong song qua han them ca ngay
 			}
 			st, err := j.RunBucket(ctx, b)
 			if err != nil {
@@ -146,8 +151,10 @@ func (j *Job) RunBucket(parent context.Context, b *config.Bucket) (Stats, error)
 	}()
 	defer j.Index.Unlock(context.Background(), man, lockName, j.Instance)
 
-	// Moc: hien tai tru N ngay, tru them mot cua so lam dem. Rule hien tai cua bucket.
-	cutoff := j.now().Add(-b.Retention() - windowDur(b))
+	// Moc: hien tai tru N ngay, tru them khoang dem (lech dong ho giua cac instance + lo dang ghi do).
+	// Object trong blob cua cua so W co mtime < ket thuc W, va GET da tra 404 sau mtime + N ngay,
+	// nen xoa blob tai ket thuc W + N ngay + dem la an toan. Rule hien tai cua bucket.
+	cutoff := j.now().Add(-b.Retention() - grace(b))
 	var days []string
 	var wins []window
 	after := ""

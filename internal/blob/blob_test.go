@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -169,5 +170,27 @@ func TestNeverAppendToForeignBlob(t *testing.T) {
 	l, err := m.Write(context.Background(), st, 16384, "b", "20261212", time.Now().Add(time.Hour), rec("k", []byte("v")))
 	if err != nil || l.Seq != 2 || l.Offset != HeaderSize+1 {
 		t.Fatalf("phai sang blob seq 2 tu offset 0: %+v %v", l, err)
+	}
+}
+
+func TestPickLaneLeastBusy(t *testing.T) {
+	m := &Manager{}
+	seen := map[int]bool{}
+	var held []*atomic.Int64
+	for i := 0; i < 4; i++ { // 4 ban ghi dang cho: moi cai mot lan rieng
+		l, p := m.pickLane("b", 4)
+		if seen[l] {
+			t.Fatalf("lan %d bi chon hai lan khi con lan ranh", l)
+		}
+		seen[l] = true
+		held = append(held, p)
+	}
+	held[2].Add(-1) // mot lan xong viec: ban ghi tiep theo phai vao dung lan do
+	_, p := m.pickLane("b", 4)
+	if p != held[2] {
+		t.Fatal("phai chon lan vua ranh")
+	}
+	if l, _ := m.pickLane("khac", 4); l < 0 || l > 3 {
+		t.Fatal("bucket khac phai co bo dem rieng")
 	}
 }
