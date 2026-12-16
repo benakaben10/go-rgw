@@ -3,6 +3,7 @@
 Ngày đo: 2026-12-15. Cụm: dev 1 máy, `CLUSTER_PROFILE=prodlike` (`dev/cluster/disks.sh`, `dev/cluster/start.sh`).
 Số liệu thô: `bench/results/prodlike-*`, bảng tổng hợp sinh tự động: `bench/results/prodlike-summary.txt` (`python3 bench/prodlike-summary.py`).
 Chạy lại toàn bộ: `bench/run-prodlike-all.sh` (từng bước: `bench/run-prodlike-all.sh m4put getcold ...`).
+Bổ sung 2026-12-16: clip 2 s, 5 s, 30 s trên replica 3 (mục 11); sau quyết định chỉ dùng replica 3 (`docs/DESIGN-rep3.md`), mục 11 thay cho các khuyến nghị EC ở mục 9.
 
 ## 1. Mục tiêu
 
@@ -327,3 +328,257 @@ Quy ra prod: mỗi ngày camera tạo N object, lifecycle RGW phải làm N lầ
 3. Chạy tải thấp rồi tăng dần, theo dõi `ceph -s`, `ceph osd perf`: `rgwbench` object 2–4 MB, rate cố định theo số camera thật (mỗi camera 1 object/30 s), 10–30 phút; so p99 và commit latency với các bảng trên.
 4. Đo hết hạn trên prod bằng bucket thử nhỏ (vài nghìn object) với lifecycle thật của RGW và job của packgw (`retention_days` nhỏ trong `deploy/test/packgw.yaml`).
 5. Không chạy benchmark ghi vào pool/bucket đang phục vụ; xoá dữ liệu thử khi xong.
+
+## 11. Clip 2 s, 5 s, 30 s trên replica 3
+
+Ngày đo: 2026-12-16. Người dùng đã chốt **chỉ dùng replica 3** (`docs/DESIGN-rep3.md`) và muốn tối ưu cho camera cắt clip 2 s, 5 s và 30 s.
+Cùng bitrate (~0,1 MB/s mỗi camera) nên kích thước object là 130–270 KB (2 s), 330–670 KB (5 s), 2–4 MB (30 s). Mục này chỉ đo replica 3, không đo EC.
+Số thô: `bench/results/prodlike-clips*.jsonl`, bảng đầy đủ từng lần chạy: `bench/results/prodlike-clips-summary.txt`
+(`python3 bench/prodlike-clips-summary.py`). Chạy lại: `bench/run-prodlike-clips.sh` (các bước và biến ghi ở đầu script).
+
+### 11.1 Phương pháp
+
+- Cụm như mục 2 (không đổi BlueStore/OSD, không dựng lại cụm). Bucket packgw mới trên `pack.data.rep3`: `clip-2s-r3`, `clip-5s-r3`, `clip-30s-r3` (blob 16 MiB),
+  `clip-30s-r3b64` (blob 64 MiB); bucket RGW placement `rep3`: `rgw-clip-2s-r3`, `rgw-clip-5s-r3`, `rgw-clip-30s-r3` (257 shard index như prod).
+- Gateway: image build lại từ code có bộ đệm PUT theo lớp kích thước (`c57aab4`); `limits.max_inflight_puts: 1024`, `max_inflight_bytes: 1 GiB`;
+  HAProxy dev `maxconn 1024` mỗi server (trước: 64) để 256 kết nối tới được gateway. Mặc định 3 gateway sau HAProxy.
+- Client: `tools/s3bench` (thêm `-maxsize`: kích thước ngẫu nhiên đều trong khoảng; `-rate`: nhịp cố định; đếm riêng lỗi 503). Mỗi lần PUT 60 s.
+  Số 503 lấy ở cả hai phía: client và `packgw_requests_total{code="503"}` của từng instance. RSS lấy mẫu `VmRSS` của từng tiến trình packgw mỗi 2 s.
+- Các cột HDD/OSD như mục 3 (`measure` của `bench/prodlike-lib.sh`). "Object/append" = số PUT thành công chia số lần append RADOS của gateway (cỡ lô thực tế).
+- GET nguội: xoá cache mọi OSD, mỗi key đọc một lần, 32 đồng thời, 3 gateway; 5.000 key (2 s), 3.000 key (5 s), 1.000 key (30 s); 3 lần xen kẽ.
+- Tải cố định: `s3bench -rate`, 10 lần 60 s liên tiếp (mỗi phút một dòng kết quả). Mỗi request có một ô thời gian `bắt đầu + i/rate`; chậm hơn lịch thì gửi ngay,
+  tối đa 256 request cùng lúc (64 với clip 30 s). Khi chưa chạm trần này thì đây là tải mở (nhịp không phụ thuộc độ trễ). Độ trễ tính từ lúc gửi.
+- Thứ tự đo và phiên bản code: 11.2, 11.3, 11.6 đo **trước** khi merge `write-lc-opt` (làn ghi chọn xoay vòng); 11.4, 11.5, 11.7 đo **sau** khi merge (`c31c8a3`: chọn làn ít việc nhất, job hết hạn mỗi giờ).
+- Dữ liệu được xoá sau mỗi nhóm lần chạy; khi máy còn dưới ngưỡng thì chạy `bench/prodlike-reclaim.sh` (khởi động lại lần lượt 6 OSD HDD), nên một số lần đo bắt đầu với cache OSD nguội.
+
+### 11.2 PUT, 60 s, 3 gateway (trước khi merge `write-lc-opt`, 4 làn)
+
+Mỗi ô là trung bình 2 lần (từng lần trong ngoặc). Mọi lần chạy: **0 lỗi, 0 lần 503**. "batch" = `blob.batch_bytes`.
+
+| Clip | c | Target | object/s | MB/s | p50 | p99 | IO ghi HDD / object | Object/append |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 s | 64 | packgw, batch 1 MiB | 170 (161, 179) | 34,0 | 373 ms | 570 ms (616, 524) | 4,76 | 2,7 |
+| 2 s | 64 | packgw, batch 4 MiB | 166 (157, 175) | 33,3 | 380 ms | 575 ms (606, 545) | 4,80 | 2,7 |
+| 2 s | 64 | RGW rep3 | **201** (183, 220) | 40,2 | 314 ms | **478 ms** (532, 424) | 4,54 | – |
+| 2 s | 256 | packgw, batch 1 MiB | 262 (228, 296) | 52,3 | 894 ms | 2.218 ms (2.872, 1.565) | 3,23 | 5,6 |
+| 2 s | 256 | packgw, batch 4 MiB | **299** (305, 292) | 59,7 | 838 ms | **1.567 ms** (1.507, 1.627) | **2,44** | 11,0 |
+| 2 s | 256 | RGW rep3 | 230 (208, 252) | 46,0 | 400 ms | 3.927 ms (4.368, 3.486) | 4,29 | – |
+| 5 s | 64 | packgw, batch 1 MiB | 112 (112, 111) | 55,9 | 555 ms | 943 ms (954, 931) | 7,25 | 2,4 |
+| 5 s | 64 | packgw, batch 4 MiB | 117 (121, 113) | 58,7 | 533 ms | **906 ms** (886, 925) | 6,95 | 2,7 |
+| 5 s | 64 | RGW rep3 | **121** (123, 120) | 60,5 | 465 ms | 1.160 ms (1.159, 1.161) | 6,68 | – |
+| 5 s | 256 | packgw, batch 1 MiB | 116 (116, 115) | 58,0 | 2.175 ms | **3.524 ms** (3.545, 3.504) | 7,04 | 2,6 |
+| 5 s | 256 | packgw, batch 4 MiB | **130** (131, 129) | 64,8 | 1.816 ms | 4.313 ms (4.547, 4.079) | **5,17** | 8,0 |
+| 5 s | 256 | RGW rep3 | 121 (121, 121) | 60,4 | 508 ms | 7.908 ms (7.867, 7.949) | 6,68 | – |
+| 30 s | 64 | packgw, blob 16 MiB | 19,1 (18,6, 19,6) | 56,9 | 3.120 ms | **7.388 ms** (8.271, 6.505) | 34,2 | 1,0 |
+| 30 s | 64 | packgw, blob 64 MiB | 18,3 (19,4, 17,3) | 55,2 | 2.909 ms | 8.080 ms (7.327, 8.833) | 35,0 | 1,0 |
+| 30 s | 64 | RGW rep3 | 18,4 (18,3, 18,5) | 55,5 | 1.419 ms | 12.296 ms (11.608, 12.983) | 31,8 | – |
+| 30 s | 256 | packgw, blob 16 MiB | 19,0 (19,6, 18,4) | 57,2 | 12.687 ms | **19.920 ms** (18.789, 21.051) | 34,3 | 1,0 |
+| 30 s | 256 | packgw, blob 64 MiB | 18,5 (17,7, 19,2) | 55,6 | 12.012 ms | 23.943 ms (24.655, 23.232) | 34,9 | 1,0 |
+| 30 s | 256 | RGW rep3 | 18,6 (18,5, 18,7) | 56,0 | 4.525 ms | 48.020 ms (46.427, 49.612) | 31,6 | – |
+
+- **Clip 2 s**: ở c=64 RGW nhanh hơn gateway ~18% (201 so với 170 object/s) và p99 thấp hơn; số lần ghi HDD mỗi object gần như nhau (4,8 so với 4,5):
+  64 PUT chia cho 12 làn (3 gateway × 4 làn) chỉ gom được 2,7 object mỗi lần append. Ở c=256 gateway vượt RGW: +14% (batch 1 MiB) tới +30% (batch 4 MiB),
+  p99 thấp hơn 1,8–2,5 lần, và với batch 4 MiB chỉ 2,44 lần ghi HDD mỗi object so với 4,29.
+- **Clip 5 s**: gateway ≈ RGW về thông lượng (−8% tới +7%), p99 thấp hơn RGW ở cả hai mức (906–943 ms so với 1.160 ms; 3,5–4,3 s so với 7,9 s).
+  Batch 4 MiB chỉ có tác dụng ở c=256 (8 object mỗi append, 5,17 lần ghi HDD so với 7,04).
+- **Clip 30 s**: gateway ≈ RGW (55–57 MB/s, mỗi object một lần append), như mục 5.2. Cả hai đã quá tải ở c=64 (p99 7–12 s); c=256 chỉ làm hàng đợi dài thêm.
+  p99 của gateway thấp hơn RGW 40–60% nhưng p50 cao hơn 2–3 lần (gateway chia đều thời gian chờ, RGW có đuôi dài).
+- **Blob 64 MiB so với 16 MiB (clip 30 s)**: PUT không khác trong sai số (55,2 so với 56,9 MB/s ở c=64).
+- Sai số giữa hai lần của cùng một ô lên tới 10–25% với clip 2 s (lần 1 chạy ngay sau khi thu hồi đĩa, lần 2 thì không), nên chênh lệch dưới ~15% giữa các cấu hình không có ý nghĩa.
+
+### 11.3 GET nguội (3 gateway, 32 đồng thời, trung bình 3 lần)
+
+| Clip | Target | object/s | MB/s | p50 | p99 (từng lần) | IO đọc HDD / GET |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 s | packgw, blob 16 MiB | **408** | 82 | 54 ms | **282 ms** (337, 256, 253) | 2,01 |
+| 2 s | RGW rep3 | 338 | 68 | 37 ms | 356 ms (337, 369, 363) | 1,78 |
+| 5 s | packgw, blob 16 MiB | **248** | 124 | 81 ms | **525 ms** (561, 512, 501) | 3,16 |
+| 5 s | RGW rep3 | 194 | 97 | 42 ms | 693 ms (573, 720, 787) | 2,92 |
+| 30 s | packgw, blob 16 MiB | **63,5** | 191 | 344 ms | **1.708 ms** (1.639, 1.542, 1.943) | 11,3 |
+| 30 s | packgw, blob 64 MiB | 59,1 | 179 | 332 ms | 2.236 ms (2.384, 1.671, 2.654) | 12,0 |
+| 30 s | RGW rep3 | 58,2 | 177 | 231 ms | 2.406 ms (2.263, 2.133, 2.820) | 10,5 |
+
+- Gateway với blob 16 MiB cho p99 thấp hơn RGW ở cả ba cỡ: **−21% (2 s), −24% (5 s), −29% (30 s)**, thông lượng +21%, +28%, +9%. p50 của gateway cao hơn (thêm một lần đọc index trên SSD).
+- **Blob 64 MiB cho clip 30 s kém blob 16 MiB**: p99 2.236 ms so với 1.708 ms (+31%), thông lượng −7%, gần bằng RGW. Blob nhỏ trải tải đọc đều hơn trên các OSD (như đã thấy với object 100 KB).
+
+### 11.4 Tải cố định 10 phút của packgw rep3 (sau khi merge, 3 gateway, 4 làn, batch 4 MiB)
+
+Mức 100% lấy từ thông lượng lớn nhất đo ở 11.2 và 11.5: 300 object/s (clip 2 s), 130 object/s (clip 5 s), 19,5 object/s (clip 30 s). Mỗi ô 1 lần 10 phút; p50/p99 là khoảng min–max của 10 phút.
+
+| Clip, mức | Nhịp đặt | Đạt | MB/s | p50 từng phút | p99 từng phút | Phút 1 → phút 10 (p99) | IO ghi HDD / object | Object/append | commit `ceph osd perf` (TB / p95 / max) | Lỗi / 503 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 s, 50% | 150 /s | 149,2–149,3 | 29,8 | 363–379 ms | 513–537 ms | 537 → 520 ms | 5,34 | 2,3 | 155 / 167 / 179 ms | 0 / 0 |
+| 2 s, 80% | 240 /s | 238,2–238,7 | 47,6 | 445–480 ms | 665–817 ms | 783 → 690 ms | 3,35 | 4,6 | 185 / 204 / 256 ms | 0 / 0 |
+| 5 s, 50% | 65 /s | 64,6–64,8 | 32,3 | 327–374 ms | 498–836 ms | 565 → 560 ms | 12,13 | 1,0 | 158 / 172 / 206 ms | 0 / 0 |
+| 5 s, 80% | 104 /s | 103,1–103,5 | 51,6 | 459–578 ms | 725–2.072 ms | 2.072 → 725 ms | 7,66 | 2,2 | 191 / 220 / 434 ms | 0 / 0 |
+| 30 s, 50% | 9,75 /s | 9,72–9,73 | 29,1 | 232–265 ms | 323–364 ms | 364 → 329 ms | 36,3 | 1,0 | 139 / 152 / 167 ms | 0 / 0 |
+| 30 s, 80% | 15,6 /s | 15,4–15,6 | 46,5 | 316–374 ms | 617–1.654 ms | 1.128 → 1.052 ms | 35,4 | 1,0 | 187 / 242 / 428 ms | 0 / 0 |
+
+- **Cả sáu lần theo kịp nhịp đặt suốt 10 phút, không lỗi, không 503, không có backlog tăng dần** (object/s phẳng, p50 không tăng theo thời gian).
+- Ở 50%, p99 phẳng với cả ba cỡ (dao động ≤ ±7%, riêng clip 5 s có một phút 836 ms). Ở 80%, p99 của clip 2 s vẫn phẳng (665–817 ms);
+  clip 5 s và 30 s có đỉnh rời rạc (2.072 ms ở phút đầu của clip 5 s, 1.654 ms ở phút 3 của clip 30 s) nhưng không tăng dần.
+- So với RGW rep3 ở mục 5.3 (clip 30 s, đo hôm trước): RGW 50% p99 260–858 ms, 80% p99 383–1.558 ms; gateway 323–364 ms và 617–1.654 ms. Ở 50% gateway phẳng hơn; ở 80% tương đương.
+  Tải cố định của RGW với clip 2 s và 5 s **chưa đo**.
+- **Ở tải vừa, gateway gom được ít**: 50% clip 5 s mỗi object là một lần append riêng và tốn **12,1 lần ghi HDD mỗi object** (RGW ở vòng kín c=64: 6,7);
+  50% clip 2 s gom 2,3 object, 5,3 lần ghi (RGW: 4,5). Chỉ khi tải cao (80% clip 2 s: 4,6 object, 3,35 lần ghi) gateway mới ghi ít hơn RGW.
+  Lợi thế "ít lần ghi HDD" của gateway với clip nhỏ vì vậy chỉ có khi hàng đợi đủ dài; xem 11.5 và giới hạn ở 11.9.
+- Quy đổi thô như mục 5.3 (0,1 MB/s mỗi camera, 6 HDD giả lập, write cache tắt): mức 80% tương ứng ~480 camera clip 2 s (240 object/s), ~520 camera clip 5 s, ~470 camera clip 30 s.
+
+### 11.5 Tối ưu luồng ghi: chọn làn, số làn, cỡ lô (sau khi merge `write-lc-opt`)
+
+Bối cảnh: mỗi instance có `blob.lanes` làn ghi cho mỗi bucket; mỗi làn append nối tiếp, mỗi lần append một lô ≤ `blob.batch_bytes`.
+Với 4 làn × lô 1 MiB, **một gateway tự giới hạn ở ~130 object/s clip 2 s** dù c=64 hay c=256 (đo trước khi merge: 128 và 131 object/s; iocost busy chỉ 23–25%).
+
+**Chọn làn ít việc nhất (`pickLane`) so với xoay vòng**, cùng 4 làn (trước → sau khi merge, object/s):
+
+| Kịch bản | Xoay vòng (trước) | `pickLane` (sau) |
+| --- | --- | --- |
+| Clip 2 s, 1 gateway, c=64, batch 1 MiB | 128 (1 lần) | 132 (1 lần) |
+| Clip 2 s, 1 gateway, c=256, batch 1 MiB | 131 (1 lần) | 134 (1 lần) |
+| Clip 2 s, 1 gateway, c=256, batch 4 MiB | 272 (1 lần) | 278 (1 lần) |
+| Clip 2 s, 3 gateway, c=64, batch 1 MiB | 170 (161, 179) | 162 (1 lần) |
+| Clip 2 s, 3 gateway, c=256, batch 1 MiB | 262 (228, 296) | 275 (1 lần) |
+| Clip 2 s, 3 gateway, c=256, batch 4 MiB | 299 (305, 292) | 309 (1 lần) |
+| Clip 5 s, 3 gateway, c=64, batch 1 MiB | 112 (112, 111) | 111 (1 lần) |
+| Clip 5 s, 3 gateway, c=256, batch 4 MiB | 130 (131, 129) | 133 (1 lần) |
+
+Ở vòng kín, `pickLane` **không tạo khác biệt đo được** (mọi chênh lệch nằm trong sai số giữa các lần chạy): khi mọi làn đều bận thì chọn làn nào cũng phải chờ.
+Clip 5 s với 1 gateway trước khi merge chưa đo.
+
+**Quét `lanes` 4/8/16 × `batch_bytes` 1/4 MiB** (60 s, mỗi ô **1 lần**, 0 lỗi và 0 lần 503 ở mọi ô; RGW đo lại đầu mỗi nhóm):
+
+| Clip | Gateway | c | lanes | batch MiB | object/s | p50 ms | p99 ms | IO ghi HDD / object | Object/append | RSS lớn nhất 1 instance (MiB) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2 s | RGW rep3 | 64 | – | – | 206 | 306 | 441 | 4,48 | – | – |
+| 2 s | 1 packgw | 64 | 4 | 1 | 132 | 493 | 675 | 4,15 | 5,7 | 164 |
+| 2 s | 1 packgw | 64 | 4 | 4 | 171 | 368 | 556 | 3,28 | 8,0 | 275 |
+| 2 s | 1 packgw | 64 | 8 | 1 | 166 | 381 | 558 | 4,27 | 3,9 | 188 |
+| 2 s | 1 packgw | 64 | 8 | 4 | 165 | 383 | 601 | 4,20 | 4,0 | 205 |
+| 2 s | 1 packgw | 64 | 16 | 1 | 165 | 385 | 555 | 5,35 | 2,0 | 166 |
+| 2 s | 1 packgw | 64 | 16 | 4 | 166 | 384 | 568 | 5,34 | 2,0 | 164 |
+| 2 s | RGW rep3 | 256 | – | – | 243 | 384 | 3.575 | 4,23 | – | – |
+| 2 s | 1 packgw | 256 | 4 | 1 | 134 | 1.886 | 2.184 | 4,17 | 5,8 | 308 |
+| 2 s | 1 packgw | 256 | 4 | 4 | 278 | 917 | 1.275 | 2,05 | 21,3 | 656 |
+| 2 s | 1 packgw | 256 | 8 | 1 | 219 | 1.151 | 1.485 | 3,44 | 5,7 | 342 |
+| 2 s | 1 packgw | 256 | 8 | 4 | 275 | 918 | 1.597 | 2,27 | 15,9 | 797 |
+| 2 s | 1 packgw | 256 | 16 | 1 | 306 | 830 | 1.278 | 2,95 | 5,7 | 414 |
+| 2 s | 1 packgw | 256 | 16 | 4 | 318 | 796 | 1.321 | 2,56 | 8,0 | 674 |
+| 2 s | RGW rep3 | 64 | – | – | 211 | 301 | 435 | 4,48 | – | – |
+| 2 s | 3 packgw | 64 | 4 | 1 | 162 | 391 | 576 | 4,88 | 2,6 | 108 |
+| 2 s | 3 packgw | 64 | 4 | 4 | 157 | 401 | 591 | 4,86 | 2,6 | 102 |
+| 2 s | 3 packgw | 64 | 8 | 1 | 164 | 392 | 596 | 6,22 | 1,4 | 89 |
+| 2 s | 3 packgw | 64 | 8 | 4 | 166 | 387 | 584 | 6,15 | 1,4 | 88 |
+| 2 s | 3 packgw | 64 | 16 | 1 | 185 | 331 | 573 | 7,39 | 1,0 | 89 |
+| 2 s | 3 packgw | 64 | 16 | 4 | 184 | 332 | 607 | 7,38 | 1,0 | 90 |
+| 2 s | RGW rep3 | 256 | – | – | 242 | 416 | 3.335 | 4,18 | – | – |
+| 2 s | 3 packgw | 256 | 4 | 1 | 275 | 919 | 1.304 | 3,08 | 5,8 | 182 |
+| 2 s | 3 packgw | 256 | 4 | 4 | 309 | 812 | 1.353 | 2,41 | 10,6 | 362 |
+| 2 s | 3 packgw | 256 | 8 | 1 | 298 | 842 | 1.562 | 2,98 | 5,1 | 208 |
+| 2 s | 3 packgw | 256 | 8 | 4 | 296 | 820 | 1.867 | 2,91 | 5,3 | 247 |
+| 2 s | 3 packgw | 256 | 16 | 1 | 276 | 873 | 2.075 | 3,76 | 2,7 | 200 |
+| 2 s | 3 packgw | 256 | 16 | 4 | 289 | 848 | 1.598 | 3,69 | 2,7 | 202 |
+| 5 s | RGW rep3 | 64 | – | – | 122 | 467 | 1.149 | 6,65 | – | – |
+| 5 s | 1 packgw | 64 | 4 | 1 | 59 | 1.084 | 1.388 | 9,11 | 2,7 | 244 |
+| 5 s | 1 packgw | 64 | 4 | 4 | 102 | 624 | 934 | 5,25 | 7,9 | 456 |
+| 5 s | 1 packgw | 64 | 8 | 1 | 93 | 687 | 1.015 | 7,66 | 2,6 | 283 |
+| 5 s | 1 packgw | 64 | 8 | 4 | 109 | 579 | 914 | 6,38 | 3,9 | 418 |
+| 5 s | 1 packgw | 64 | 16 | 1 | 114 | 555 | 899 | 7,59 | 1,9 | 338 |
+| 5 s | 1 packgw | 64 | 16 | 4 | 116 | 547 | 868 | 7,53 | 2,0 | 363 |
+| 5 s | RGW rep3 | 256 | – | – | 121 | 503 | 8.016 | 6,69 | – | – |
+| 5 s | 1 packgw | 256 | 4 | 1 | 58 | 4.330 | 5.006 | 9,23 | 2,6 | 545 |
+| 5 s | 1 packgw | 256 | 4 | 4 | 106 | 2.343 | 3.063 | 4,96 | 8,9 | 818 |
+| 5 s | 1 packgw | 256 | 8 | 1 | 89 | 2.810 | 3.678 | 7,65 | 2,6 | 600 |
+| 5 s | 1 packgw | 256 | 8 | 4 | 123 | 2.027 | 3.341 | 5,00 | 8,8 | 935 |
+| 5 s | 1 packgw | 256 | 16 | 1 | 123 | 2.032 | 2.980 | 6,76 | 2,6 | 678 |
+| 5 s | 1 packgw | 256 | 16 | 4 | 122 | 2.109 | 4.009 | 5,23 | 7,9 | 1.206 |
+| 5 s | RGW rep3 | 64 | – | – | 120 | 455 | 1.135 | 6,73 | – | – |
+| 5 s | 3 packgw | 64 | 4 | 1 | 111 | 561 | 928 | 7,25 | 2,4 | 156 |
+| 5 s | 3 packgw | 64 | 4 | 4 | 112 | 557 | 892 | 7,02 | 2,6 | 188 |
+| 5 s | 3 packgw | 64 | 8 | 1 | 114 | 557 | 910 | 8,40 | 1,4 | 156 |
+| 5 s | 3 packgw | 64 | 8 | 4 | 119 | 532 | 851 | 8,34 | 1,4 | 159 |
+| 5 s | 3 packgw | 64 | 16 | 1 | 109 | 551 | 1.275 | 9,49 | 1,0 | 153 |
+| 5 s | 3 packgw | 64 | 16 | 4 | 111 | 543 | 1.241 | 9,44 | 1,0 | 149 |
+| 5 s | RGW rep3 | 256 | – | – | 122 | 478 | 7.933 | 6,70 | – | – |
+| 5 s | 3 packgw | 256 | 4 | 1 | 113 | 2.216 | 3.047 | 7,00 | 2,6 | 285 |
+| 5 s | 3 packgw | 256 | 4 | 4 | 133 | 1.846 | 3.553 | 4,98 | 8,8 | 482 |
+| 5 s | 3 packgw | 256 | 8 | 1 | 129 | 1.929 | 3.347 | 6,62 | 2,6 | 320 |
+| 5 s | 3 packgw | 256 | 8 | 4 | 125 | 2.013 | 4.126 | 5,68 | 5,4 | 501 |
+| 5 s | 3 packgw | 256 | 16 | 1 | 131 | 1.680 | 8.278 | 6,65 | 2,4 | 357 |
+| 5 s | 3 packgw | 256 | 16 | 4 | 124 | 1.847 | 5.526 | 6,48 | 2,7 | 406 |
+
+Clip 30 s (3 gateway, c=64, batch 1 MiB, 1 lần mỗi ô): 4 làn 18,7 object/s, p50 3.373 ms, p99 5.534 ms; 16 làn 20,4 object/s, p50 2.103 ms, p99 11.340 ms; RGW 18,0 object/s, p50 1.412 ms, p99 12.483 ms.
+
+Nhận xét:
+
+- **Một gateway**: 4 làn × 1 MiB là cấu hình tệ nhất (132–134 object/s clip 2 s, 58 object/s clip 5 s, tức chưa bằng nửa RGW với clip 5 s).
+  Tăng lô lên 4 MiB hoặc tăng số làn đều gỡ được giới hạn này: clip 2 s c=256 đạt 219–318 object/s (RGW 243), clip 5 s đạt 89–123 object/s (RGW 121); riêng 4 làn × 4 MiB: 278 và 102–106.
+- **4 làn × 4 MiB tốn ít lần ghi HDD nhất** ở mọi nhóm (2,05–4,86 với clip 2 s; 4,96–7,02 với clip 5 s) vì lô lớn nhất; 16 làn chia PUT ra nhiều lô nhỏ
+  (clip 2 s, 3 gateway, c=64: 1,0 object mỗi append, 7,4 lần ghi HDD mỗi object, nhiều hơn RGW 65%).
+- **Nhiều làn hơn chỉ nhanh hơn ở vài ô** (clip 2 s 3 gateway c=64: 185 so với 160 object/s; clip 5 s 1 gateway c=256: 122 so với 106) và làm p99 xấu đi ở ô khác
+  (clip 5 s 3 gateway: 1.241–1.275 ms so với ~900 ms ở c=64, 5,5–8,3 s so với 3,0–3,6 s ở c=256; clip 30 s: 11,3 s so với 5,5 s).
+- Thông lượng cao nhất của cụm này gần như không đổi theo cấu hình (clip 2 s ~300 object/s ≈ 60 MB/s; clip 5 s ~125–133 object/s ≈ 65 MB/s; clip 30 s ~57 MB/s): giới hạn là HDD (3 bản sao), không phải gateway, một khi lô đủ lớn.
+
+**Tải mở ở 50% (clip 2 s, 150 object/s, 3 gateway, batch 4 MiB, 10 phút mỗi cấu hình):**
+
+| lanes | p50 từng phút | p99 từng phút | max | IO ghi HDD / object | Object/append | commit `ceph osd perf` TB |
+| --- | --- | --- | --- | --- | --- | --- |
+| 4 | 363–379 ms | 513–537 ms | 721 ms | **5,34** | 2,3 | 155 ms |
+| 16 | 267–325 ms | 406–568 ms | 857 ms | 7,89 | 1,0 | 178 ms |
+
+16 làn giảm p50 ~16% (PUT tới gặp làn rảnh, không phải chờ lần append trước) nhưng p99 không tốt hơn, và HDD phải ghi nhiều hơn 48% số lần (mỗi object một append), commit OSD chậm đi 15%.
+Vì HDD là tài nguyên giới hạn và dùng chung với GET, **chọn 4 làn**.
+
+**Mặc định chọn: `blob.lanes: 4`, `blob.batch_bytes: 4194304` (4 MiB).** Đã đổi trong `deploy/test/packgw.yaml` và `deploy/dev/packgw.yaml` (mặc định trong code vẫn là 1 MiB).
+
+### 11.6 Bộ đệm PUT theo lớp kích thước: RSS và 503
+
+1 gateway nhận toàn bộ kết nối (trường hợp xấu nhất cho một instance), `max_inflight_bytes` 1 GiB, 60 s, 1 lần mỗi ô (trước khi merge):
+
+| Kịch bản | object/s | RSS lớn nhất | 503 | Ghi chú |
+| --- | --- | --- | --- | --- |
+| Clip 2 s, c=256, batch 1 MiB | 131 | **306 MiB** | 0 | bộ đệm cũ: 256 × 8 MiB = 2.048 MiB chỉ riêng phần đệm |
+| Clip 2 s, c=256, batch 4 MiB | 272 | 662 MiB | 0 | lô lớn hơn giữ thêm bản sao của lô đang ghi |
+| Clip 2 s, c=64, batch 1 MiB | 128 | 295 MiB | 0 | |
+| Clip 30 s, c=256, batch 1 MiB | 15,0 | **2.218 MiB** | 0 | 256 × 4 MiB = đúng 1 GiB ngân sách; p50 16,6 s (quá tải) |
+
+- Với clip 2 s ở c=256, RSS là 306 MiB (batch 1 MiB) hoặc 662 MiB (batch 4 MiB), **thấp hơn 3–7 lần** so với 2 GiB mà cách cấp cũ cần cho riêng bộ đệm; không có 503 do hết ngân sách.
+  Với 3 gateway (mỗi instance ~85 kết nối) RSS mỗi instance 182–366 MiB (clip 2 s), 285–514 MiB (clip 5 s), ~970 MiB (clip 30 s).
+- **`max_inflight_bytes` không phải trần RSS.** Ngân sách chỉ tính bộ đệm body; khi ghi, gateway chép body vào bộ đệm của lô, nên lúc cao điểm RSS ≈ 2,2 lần ngân sách
+  (2.218 MiB với 256 clip 30 s đồng thời trên một instance). Khi đặt giới hạn bộ nhớ cho container, tính ~2,2 × `max_inflight_bytes` + ~100 MiB.
+- Không lần chạy nào trong toàn bộ mục 11 có 503, nên đường trả 503 khi vượt ngân sách chưa được kiểm trên cụm (chỉ có unit test `internal/s3api/putbuf_test.go`).
+
+### 11.7 Hết hạn sau khi merge `write-lc-opt`
+
+- Thay đổi: job hết hạn chạy **mỗi giờ** cho mọi bucket (trước: bucket `window: day` chạy mỗi ngày); khoảng đệm trước khi xoá blob là **min(cửa sổ, 1 giờ)** (trước: nguyên một cửa sổ).
+- Kiểm tra: test tích hợp mới `TestExpiryGrace` (`internal/packstore/packstore_integration_test.go`, pool `pack.data.rep3`) với `window: day` và `window: hour`:
+  chạy job ở thời điểm (kết thúc cửa sổ + thời gian lưu + 1 giờ − 1 phút) thì blob **còn**; ở đúng (kết thúc cửa sổ + thời gian lưu + 1 giờ) thì blob **bị xoá**. Cả hai đạt.
+  `TestExpiry` cũ (cửa sổ giờ, chết giữa chừng rồi chạy lại) vẫn đạt mà không phải sửa.
+- Hệ quả: blob của cửa sổ W bị xoá ở lần chạy đầu tiên sau (kết thúc W + N ngày + 1 giờ), tức **trong 1–2 giờ** sau (kết thúc W + N ngày). Trước đây với `window: day` là 1–2 **ngày**.
+  Dữ liệu sống tối đa tính từ lúc ghi: N ngày + ~26 giờ với `window: day` (object ghi đầu ngày), N ngày + ~3 giờ với `window: hour`. GET trả 404 đúng sau N ngày như cũ.
+- Ảnh hưởng lên ghi (3 gateway, 4 làn, batch 4 MiB): `tools/expirybench` ghi 5.000 × 3 MB vào `pack.data.rep3` (229 blob 64 MiB + 200 object index), rồi job xoá tất cả trong **2,16 s**.
+  PUT clip 2 s (c=64, 20 s, 1 lần mỗi ô): không có job 150 object/s, p50 423 ms, p99 610 ms; job bắt đầu ~5 s sau khi PUT chạy: 160 object/s, p50 394 ms, p99 576 ms. **Không thấy ảnh hưởng.**
+  Chưa đo với lượng blob lớn hơn (hàng nghìn blob) vì giới hạn đĩa.
+
+### 11.8 Cấu hình khuyến nghị cho từng cỡ clip (replica 3)
+
+| | Clip 2 s | Clip 5 s | Clip 30 s |
+| --- | --- | --- | --- |
+| `max_blob_mib` | 16 | 16 | **16** (64 làm GET nguội p99 +31%, PUT không đổi) |
+| `blob.batch_bytes` | **4 MiB** (+14% object/s và −24% lần ghi HDD ở c=256; không đổi ở c=64) | **4 MiB** (+12% object/s, −27% lần ghi HDD ở c=256) | không ảnh hưởng (mỗi object một append); dùng chung 4 MiB |
+| `blob.lanes` | 4 | 4 | 4 (16 làn: p99 gấp đôi) |
+| HAProxy `maxconn` mỗi gateway | 256 | 256 | 64 (quá 64 chỉ thêm hàng đợi và RAM) |
+| `limits` | `max_inflight_puts: 1024`, `max_inflight_bytes: 1 GiB` | như bên | như bên; RAM container ≥ 2,5 GiB nếu để `maxconn` 256 |
+| So với RGW rep3 | PUT: −18% ở c=64, +30% ở c=256; GET nguội p99 −21% | PUT ≈ RGW; GET nguội p99 −24% | PUT ≈ RGW; GET nguội p99 −29% |
+
+`blob.batch_bytes` và `blob.lanes` là tham số chung của instance (không đặt riêng từng bucket); 4 MiB và 4 làn phù hợp cả ba cỡ nên dùng một cấu hình cho mọi bucket.
+`deploy/test/packgw.yaml` đã có các giá trị này; `deploy/test/haproxy.cfg` đổi `maxconn` 64 → 256.
+
+### 11.9 Giới hạn của mục này
+
+1. Mọi giới hạn ở mục 8 vẫn đúng: 6 HDD giả lập, write cache giả định tắt (thông lượng ghi là cận dưới), host ảo, không có scrub.
+2. Số lần chạy ít: PUT 11.2 mỗi ô 2 lần; quét 11.5, 11.6 và tải cố định 11.4 mỗi ô **1 lần**. Sai số giữa các lần 10–25% với clip 2 s. Kết luận chỉ dựa trên chênh lệch lớn hơn mức đó hoặc lặp lại ở nhiều ô.
+3. 11.2/11.3/11.6 đo trước khi merge `write-lc-opt`, 11.4/11.5/11.7 đo sau; phần so sánh `pickLane` ở 11.5 cho thấy hai phiên bản không khác nhau đo được ở vòng kín, nhưng chưa đo lại GET nguội sau merge (merge không đổi đường đọc).
+4. Chưa đo: tải cố định của RGW rep3 với clip 2 s và 5 s; tải cố định với 1 gateway; `lanes` 4 so với 16 ở tải mở cho clip 5 s và 30 s; clip 5 s với 1 gateway trước khi merge; tải trộn PUT/GET cho từng cỡ clip; hết hạn với hàng nghìn blob.
+5. Ở tải vừa (50%) gateway gom được ít object mỗi lần ghi (11.4). `blob.batch_wait` (mặc định 2 ms) dài hơn có thể gom tốt hơn ở tải vừa với cái giá thêm độ trễ; **chưa đo**.
+6. Tải cố định giới hạn 256 (64 với clip 30 s) request cùng lúc và độ trễ tính từ lúc gửi; ở các mức đã đo trần này không bị chạm (nhịp đạt 99–100% nhịp đặt).
+7. Đường trả 503 khi hết `max_inflight_bytes` chưa xảy ra trong lần đo nào.

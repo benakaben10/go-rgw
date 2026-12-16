@@ -20,7 +20,8 @@ limits:
   max_inflight_puts: 1024      # so PUT dong thoi (haproxy.cfg: maxconn moi server cung gia tri nay)
   max_inflight_bytes: 1073741824   # RAM dem body PUT toi da 1 GiB, cap theo lop kich thuoc (internal/s3api/putbuf.go)
 blob:
-  batch_bytes: 1048576         # lo ghi 1 MiB (mac dinh); bench/run-prodlike-clips.sh doi dong nay de thu 4 MiB
+  batch_bytes: 4194304         # lo ghi 4 MiB (mac dinh cua code: 1 MiB); bench/run-prodlike-clips.sh doi dong nay khi quet
+  lanes: 4                     # so lan ghi (blob dang mo) moi bucket moi instance; bench/run-prodlike-clips.sh doi de thu 8/16
 clock_skew: 15m
 buckets:
   - bucket: cam-45d

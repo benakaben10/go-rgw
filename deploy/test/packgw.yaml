@@ -20,7 +20,8 @@ limits:
   max_inflight_puts: 1024        # so PUT dong thoi; clip 2 s/5 s can nhieu ket noi hon clip 30 s
   max_inflight_bytes: 1073741824 # RAM dem body PUT: cap theo kich thuoc clip (256 KiB cho clip 2 s, 4 MiB cho clip 30 s)
 blob:
-  lanes: 4
+  lanes: 4                       # 8/16 lan: nhieu lan ghi HDD hon moi object, p99 khong tot hon (docs/REPORT-prodlike.md muc 11.5)
+  batch_bytes: 4194304           # lo 4 MiB (mac dinh cua code: 1 MiB): clip 2 s/5 s gom nhieu object hon moi lan ghi HDD
 expiry:
   enabled: true
   lock_ttl: 2m
