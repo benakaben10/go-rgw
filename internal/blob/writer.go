@@ -285,6 +285,30 @@ type Manager struct {
 	writers map[string]*writer
 	nextSeq map[string]uint32 // giu seq ke tiep sau khi writer dung, de khong ghi lai blob cu
 	rr      atomic.Uint64
+	load    sync.Map // bucket -> []atomic.Int64: so ban ghi dang cho tren tung lan
+}
+
+// pickLane chon lan it viec nhat cua bucket, bat dau tu vi tri xoay vong. Tai nhe: moi PUT vao mot lan
+// ranh nen khong phai cho lan append truoc; tai nang: moi lan deu ban, ban ghi don vao lo cua lan ngan nhat.
+func (m *Manager) pickLane(bucket string, lanes int) (int, *atomic.Int64) {
+	v, ok := m.load.Load(bucket)
+	if !ok {
+		v, _ = m.load.LoadOrStore(bucket, make([]atomic.Int64, lanes))
+	}
+	ld := v.([]atomic.Int64)
+	if len(ld) != lanes { // Params.Lanes khong doi sau khi chay; phong ve
+		lanes = len(ld)
+	}
+	start := int(m.rr.Add(1) % uint64(lanes))
+	best, bestN := start, ld[start].Load()
+	for i := 1; i < lanes && bestN > 0; i++ {
+		k := (start + i) % lanes
+		if n := ld[k].Load(); n < bestN {
+			best, bestN = k, n
+		}
+	}
+	ld[best].Add(1)
+	return best, &ld[best]
 }
 
 // LaneID tra ID dung trong ten blob va manifest cua lan k.
@@ -296,7 +320,8 @@ func (m *Manager) Write(ctx context.Context, store Appender, align uint64, bucke
 	m.init()
 	lanes := m.Params.Lanes
 	m.mu.Unlock()
-	lane := int(m.rr.Add(1) % uint64(lanes))
+	lane, pending := m.pickLane(bucket, lanes)
+	defer pending.Add(-1)
 	for attempt := 0; attempt < 3; attempt++ {
 		w := m.get(store, align, bucket, window, windowEnd, lane)
 		if w == nil {
