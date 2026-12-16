@@ -90,7 +90,9 @@ func run(cfgPath string, log *slog.Logger) error {
 		st := &packstore.Store{Index: idx, Data: data, Instance: instance, Fail: fail}
 		st.Blobs = &blob.Manager{Instance: instance, Seqs: st, Hook: fail, Params: blob.Params{
 			BatchWait: cfg.Blob.BatchWait, BatchBytes: cfg.Blob.BatchBytes, MaxBlob: cfg.Blob.MaxBlob, Lanes: cfg.Blob.Lanes,
+			LanePolicy: cfg.Blob.LanePolicy, PackSpillBytes: cfg.Blob.PackSpillBytes, ReplicaAlign: cfg.Blob.ReplicaAlign,
 		}}
+		st.Blobs.Stats().Register(reg)
 		st.Blobs.BucketMaxBlob = map[string]uint64{}
 		for _, b := range cfg.Buckets {
 			if b.MaxBlobMiB > 0 {

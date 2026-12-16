@@ -46,7 +46,19 @@ type Params struct {
 	// luong ghi rieng voi ID "<instance>-l<k>" (ten blob va khoa manifest giu nguyen dinh dang).
 	// Mot lan append vao EC tren HDD mat ~100 ms, nen 1 lan gioi han thong luong cua instance.
 	Lanes int
+	// LanePolicy: "pack" (mac dinh) don object vao lan co chi so thap nhat chua day PackSpillBytes;
+	// "spread" chon lan it viec nhat bat dau tu vi tri xoay vong (hanh vi cu).
+	LanePolicy string
+	// PackSpillBytes: lan chi tran sang lan ke tiep khi so byte dang cho >= nguong nay (0: BatchBytes).
+	PackSpillBytes int
+	// ReplicaAlign > 0: can le lo tren pool khong yeu cau can le (replica); pool EC giu can le cua pool.
+	ReplicaAlign uint64
 }
+
+const (
+	LanePack   = "pack"
+	LaneSpread = "spread"
+)
 
 func (p *Params) defaults() {
 	if p.BatchWait <= 0 {
@@ -67,6 +79,12 @@ func (p *Params) defaults() {
 	if p.Lanes <= 0 {
 		p.Lanes = 1
 	}
+	if p.LanePolicy == "" {
+		p.LanePolicy = LanePack
+	}
+	if p.PackSpillBytes <= 0 {
+		p.PackSpillBytes = p.BatchBytes
+	}
 }
 
 // ErrClosed: writer da dung; Manager tao writer moi va gui lai.
@@ -77,6 +95,7 @@ type Hook func(point string)
 
 type writeReq struct {
 	rec  *Record
+	t0   time.Time // luc goi Write, de do thoi gian cho trong hang lan
 	resp chan writeResp
 }
 
@@ -93,6 +112,7 @@ type writer struct {
 	store                    Appender
 	man                      SeqRecorder
 	hook                     Hook
+	st                       *Stats
 
 	ch      chan writeReq // khong dem: gui thanh cong nghia la run loop da nhan
 	stopped chan struct{}
@@ -105,8 +125,8 @@ type writer struct {
 	dirty      bool
 }
 
-func (w *writer) write(ctx context.Context, rec *Record) (Location, error) {
-	r := writeReq{rec: rec, resp: make(chan writeResp, 1)}
+func (w *writer) write(ctx context.Context, rec *Record, t0 time.Time) (Location, error) {
+	r := writeReq{rec: rec, t0: t0, resp: make(chan writeResp, 1)}
 	select {
 	case w.ch <- r:
 	case <-w.stopped:
@@ -191,15 +211,18 @@ func (w *writer) roll() {
 }
 
 func (w *writer) flush(batch []writeReq, encoded int) {
-	buf := make([]byte, 0, PaddedLen(uint64(encoded), w.align))
+	buf, class := getBuf(PaddedLen(uint64(encoded), w.align))
+	defer putBuf(buf, class) // buf chi con duoc dung toi khi Append tra ve (go-ceph chep dong bo)
 	offs := make([]int, len(batch))
 	var dataBytes uint64
 	for i, r := range batch {
 		buf, offs[i] = Encode(buf, r.rec)
 		dataBytes += uint64(len(r.rec.Data))
 	}
-	padded := PaddedLen(uint64(len(buf)), w.align)
-	buf = buf[:padded] // phan dem la byte 0 (make da zero)
+	encLen := uint64(len(buf))
+	padded := PaddedLen(encLen, w.align)
+	buf = buf[:padded]
+	clear(buf[encLen:]) // bo dem tai dung khong sach: phan dem phai la byte 0
 	if w.size > 0 && w.size+padded > w.p.MaxBlob {
 		w.roll()
 	}
@@ -233,7 +256,17 @@ func (w *writer) flush(batch []writeReq, encoded int) {
 	if w.hook != nil {
 		w.hook("blob.before_append")
 	}
-	if err := w.store.Append(ctx, Name(w.bucket, w.window, w.instance, w.seq), buf); err != nil {
+	tAppend := time.Now()
+	for _, r := range batch {
+		w.st.QueueNanos.Add(uint64(tAppend.Sub(r.t0)))
+	}
+	w.st.QueueCount.Add(uint64(len(batch)))
+	w.st.ActiveLanes.Add(1)
+	err := w.store.Append(ctx, Name(w.bucket, w.window, w.instance, w.seq), buf)
+	w.st.ActiveLanes.Add(-1)
+	w.st.AppendNanos.Add(uint64(time.Since(tAppend)))
+	w.st.AppendCount.Add(1)
+	if err != nil {
 		// Trang thai blob khong chac (co the da ghi mot phan): bo blob nay, sang seq moi,
 		// de offset trong bo nho khong bao gio lech voi object that.
 		w.roll()
@@ -243,6 +276,11 @@ func (w *writer) flush(batch []writeReq, encoded int) {
 	if w.hook != nil {
 		w.hook("blob.after_append")
 	}
+	w.st.Appends.Add(1)
+	w.st.Objects.Add(uint64(len(batch)))
+	w.st.DataBytes.Add(dataBytes)
+	w.st.PadBytes.Add(padded - encLen)
+	w.st.observeBatch(len(batch))
 	base := w.size
 	w.size += padded
 	w.bytes += dataBytes
@@ -285,29 +323,69 @@ type Manager struct {
 	writers map[string]*writer
 	nextSeq map[string]uint32 // giu seq ke tiep sau khi writer dung, de khong ghi lai blob cu
 	rr      atomic.Uint64
-	load    sync.Map // bucket -> []atomic.Int64: so ban ghi dang cho tren tung lan
+	load    sync.Map // bucket -> []laneLoad: tai dang cho tren tung lan
+	stats   Stats
 }
 
-// pickLane chon lan it viec nhat cua bucket, bat dau tu vi tri xoay vong. Tai nhe: moi PUT vao mot lan
-// ranh nen khong phai cho lan append truoc; tai nang: moi lan deu ban, ban ghi don vao lo cua lan ngan nhat.
-func (m *Manager) pickLane(bucket string, lanes int) (int, *atomic.Int64) {
+// Stats tra cac bo dem cua duong ghi.
+func (m *Manager) Stats() *Stats { return &m.stats }
+
+// laneLoad: tai dang cho cua mot lan (da goi Write nhung lo chua append xong).
+type laneLoad struct {
+	n     atomic.Int64 // so ban ghi
+	bytes atomic.Int64 // so byte ma hoa
+}
+
+// pickLane chon lan cho mot ban ghi size byte va cong tai cua lan do len; nguoi goi tru lai khi xong.
+// spread: lan it ban ghi nhat, bat dau tu vi tri xoay vong. Tai nhe: moi PUT vao mot lan ranh nen
+// khong phai cho lan append truoc; tai nang: ban ghi don vao lo cua lan ngan nhat.
+// pack: lan dau tien (theo chi so, khong xoay vong) co byte cho < PackSpillBytes; neu moi lan deu
+// day thi lan co it byte cho nhat. Lan 0 ranh thi ghi ngay; dang append thi xep hang vao lo ke tiep.
+// Can m.init() da chay (Params da co mac dinh).
+func (m *Manager) pickLane(bucket string, lanes int, size int64) (int, *laneLoad) {
 	v, ok := m.load.Load(bucket)
 	if !ok {
-		v, _ = m.load.LoadOrStore(bucket, make([]atomic.Int64, lanes))
+		v, _ = m.load.LoadOrStore(bucket, make([]laneLoad, lanes))
 	}
-	ld := v.([]atomic.Int64)
+	ld := v.([]laneLoad)
 	if len(ld) != lanes { // Params.Lanes khong doi sau khi chay; phong ve
 		lanes = len(ld)
 	}
-	start := int(m.rr.Add(1) % uint64(lanes))
-	best, bestN := start, ld[start].Load()
-	for i := 1; i < lanes && bestN > 0; i++ {
-		k := (start + i) % lanes
-		if n := ld[k].Load(); n < bestN {
-			best, bestN = k, n
+	best := 0
+	if m.Params.LanePolicy == LaneSpread {
+		start := int(m.rr.Add(1) % uint64(lanes))
+		best = start
+		bestN := ld[start].n.Load()
+		for i := 1; i < lanes && bestN > 0; i++ {
+			k := (start + i) % lanes
+			if n := ld[k].n.Load(); n < bestN {
+				best, bestN = k, n
+			}
+		}
+	} else {
+		spill := int64(m.Params.PackSpillBytes)
+		best = -1
+		minB := int64(-1)
+		minK := 0
+		for k := 0; k < lanes; k++ {
+			b := ld[k].bytes.Load()
+			if b < spill {
+				best = k
+				break
+			}
+			if minB < 0 || b < minB {
+				minB, minK = b, k
+			}
+		}
+		if best < 0 {
+			best = minK
+		}
+		if best > 0 {
+			m.stats.Spills.Add(1)
 		}
 	}
-	ld[best].Add(1)
+	ld[best].n.Add(1)
+	ld[best].bytes.Add(size)
 	return best, &ld[best]
 }
 
@@ -319,15 +397,20 @@ func (m *Manager) Write(ctx context.Context, store Appender, align uint64, bucke
 	m.mu.Lock()
 	m.init()
 	lanes := m.Params.Lanes
+	if align == 0 && m.Params.ReplicaAlign > 0 {
+		align = m.Params.ReplicaAlign // pool replica: lo tiep theo bat dau o bien block
+	}
 	m.mu.Unlock()
-	lane, pending := m.pickLane(bucket, lanes)
-	defer pending.Add(-1)
+	size := int64(rec.EncodedLen())
+	lane, pending := m.pickLane(bucket, lanes, size)
+	defer func() { pending.n.Add(-1); pending.bytes.Add(-size) }()
+	t0 := time.Now()
 	for attempt := 0; attempt < 3; attempt++ {
 		w := m.get(store, align, bucket, window, windowEnd, lane)
 		if w == nil {
 			return Location{}, ErrClosed
 		}
-		loc, err := w.write(ctx, rec)
+		loc, err := w.write(ctx, rec, t0)
 		if errors.Is(err, ErrClosed) {
 			continue
 		}
@@ -353,7 +436,7 @@ func (m *Manager) get(store Appender, align uint64, bucket, window string, windo
 	}
 	w := &writer{
 		bucket: bucket, window: window, instance: LaneID(m.Instance, lane), align: align, p: p,
-		store: store, man: m.Seqs, hook: m.Hook, ch: make(chan writeReq), stopped: make(chan struct{}),
+		store: store, man: m.Seqs, hook: m.Hook, st: &m.stats, ch: make(chan writeReq), stopped: make(chan struct{}),
 		quit: m.quit, seq: m.nextSeq[k],
 	}
 	m.writers[k] = w

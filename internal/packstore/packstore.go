@@ -153,11 +153,13 @@ func (s *Store) Put(ctx context.Context, b *config.Bucket, k keyparse.Key, obj s
 		CRC32C: obj.CRC32C, MD5: obj.MD5, MTime: mtime,
 	}
 	idx, key, val := index.ObjectName(b.Name, day, k.Camera), k.Suffix(), e.Marshal()
+	tIdx := time.Now()
 	if b.Dedupe == "trust" {
 		err = s.Index.OmapSet(ctx, idx, map[string][]byte{key: val})
 	} else {
 		err = s.putIfAbsent(ctx, idx, key, val, obj.MD5)
 	}
+	s.Blobs.Stats().ObserveIndex(time.Since(tIdx))
 	if err == nil {
 		s.fail("put.after_index")
 	}

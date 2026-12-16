@@ -152,6 +152,21 @@ Nhánh `write-lc-opt` (đã merge vào main) đổi hai chỗ; số đo ở `doc
   (clip 2 s, 16 làn: 7,4–7,9 lần ghi HDD mỗi object so với 4,5 của RGW). Ở tải mở 50% clip 2 s, 16 làn giảm p50 ~16% (267–325 so với 363–379 ms) nhưng p99 như nhau và HDD ghi nhiều hơn 48% số lần.
 - **Mặc định: `lanes: 4`, `batch_bytes: 4194304`** cho cả ba cỡ clip.
 
+**Gom vào ít làn (nhánh `opt-round1`, chưa đo).** Ba khoá mới trong `blob`:
+
+- `lane_policy: pack | spread` (mặc định `pack`; `spread` = hành vi `pickLane` ở trên, giữ để so A/B). `pack` duyệt làn theo chỉ số 0..lanes-1 (không xoay vòng)
+  và chọn làn đầu tiên có số byte đang chờ (đã gọi Write, lô chưa append xong) < `pack_spill_bytes`; mọi làn đều đầy thì chọn làn ít byte chờ nhất.
+  Làn 0 rảnh thì ghi ngay; đang append thì object xếp vào lô kế tiếp của làn 0; chỉ tràn sang làn 1 khi hàng chờ đã đủ một lô.
+  Mục tiêu: ở tải vừa, nhiều object chung một lần ghi HDD thay vì mỗi object một lần. Làn cao có thể không bao giờ được tạo.
+- `pack_spill_bytes` (mặc định 0 = `batch_bytes`): ngưỡng byte chờ của một làn trước khi tràn.
+- `replica_align` (byte, mặc định 0 = tắt; 0 hoặc luỹ thừa 2 trong [4096, 1 MiB]): trên pool replica đệm byte 0 mỗi lô tới bội số của giá trị này,
+  để lần append sau bắt đầu ở ranh giới block (tránh đọc-sửa-ghi block dở). Đổi lại tốn thêm tới `replica_align` byte mỗi lô. Pool EC giữ căn lề của pool.
+  `Scan` (và `tools/rebuild`) dò magic theo lưới 4096 khi pool không có căn lề, nên vẫn quét đúng blob có vùng đệm.
+
+Ngoài ra bộ đệm lô được tái dùng theo lớp kích thước. Số đo mới ở `/_packgw/metrics`: `packgw_blob_appends_total`, `_objects_total`, `_data_bytes_total`, `_pad_bytes_total`,
+`packgw_blob_batch_objects_total{upto}` (không cộng dồn theo ngưỡng), `packgw_blob_queue_wait_seconds_total`/`_count_total`, `_append_seconds_total`/`_count_total`,
+`_index_seconds_total`/`_count_total`, `packgw_blob_lanes_active`, `packgw_blob_lane_spills_total`. **Chưa đo**: chưa biết `pack` giảm lần ghi HDD và `replica_align` thay đổi gì trên cụm thật.
+
 **Hết hạn.**
 
 - Job chạy mỗi giờ cho mọi bucket (trước: bucket `window: day` chạy mỗi ngày). Khoảng đệm trước khi xoá blob là min(cửa sổ, 1 giờ) (trước: một cửa sổ).
