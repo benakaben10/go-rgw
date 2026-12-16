@@ -582,3 +582,226 @@ Vì HDD là tài nguyên giới hạn và dùng chung với GET, **chọn 4 làn
 5. Ở tải vừa (50%) gateway gom được ít object mỗi lần ghi (11.4). `blob.batch_wait` (mặc định 2 ms) dài hơn có thể gom tốt hơn ở tải vừa với cái giá thêm độ trễ; **chưa đo**.
 6. Tải cố định giới hạn 256 (64 với clip 30 s) request cùng lúc và độ trễ tính từ lúc gửi; ở các mức đã đo trần này không bị chạm (nhịp đạt 99–100% nhịp đặt).
 7. Đường trả 503 khi hết `max_inflight_bytes` chưa xảy ra trong lần đo nào.
+
+## 12. Lượt lấy mốc qua TLS, 3 gateway so với 3 RGW
+
+Ngày đo: 2026-12-16 (17:58–23:47 UTC). Đây là **lượt lấy mốc** của `docs/TEST-PLAN.md` (mục 8, bước b): code gateway hiện tại (image dựng từ `c31c8a3`; commit sau đó chỉ thêm test),
+chưa tối ưu gì, đường vào theo plan (TLS, 3 RGW không qua HAProxy). Cụm như mục 2, không đổi BlueStore/OSD, không dựng lại cụm.
+Số thô: `bench/results/tls-baseline*.jsonl` (client: `tls-baseline.jsonl`, OSD/HDD: `tls-baseline-osd.jsonl`, đếm phía gateway: `tls-baseline-gw.jsonl`),
+mẫu 5 s của mọi lần chạy: `tls-baseline-raw.tar.gz`, bảng đầy đủ từng lần chạy: `tls-baseline-summary.txt` (`python3 bench/tls-summary.py`).
+Chạy lại: `bench/run-tls-plan.sh` (xem 12.9).
+
+### 12.1 Đường vào và cách dựng
+
+```
+Gateway:  s3bench --TLS 1.3--> haproxy:443 --HTTP--> packgw x3 (:8080) --librados--> Ceph
+RGW:      s3bench --TLS 1.3--> rgw1:443 | rgw2:443 | rgw3:443 (beast ssl_port, không HAProxy) --librados--> Ceph
+          (s3bench gắn mỗi kết nối vào một địa chỉ, xoay vòng; keep-alive)
+```
+
+- **3 RGW**: ba container `rgw1..3` trong `compose.yaml` (cùng image Ceph, cùng cụm, cùng zone/pool với RGW sẵn có trong container `ceph`).
+  `dev/cluster/rgw-tls.sh` chép `ceph.conf` đã xuất, sao nguyên mục `[client.rgw.gw]` thành `[client.rgw.<tên>]` (nên thread pool 4096, `rgw_max_concurrent_requests` 20480,
+  `objecter_*` giống prod; các `rgw_*` của prod nằm ở `[client]` dùng chung) và chỉ đổi `rgw_frontends` thành
+  `beast ssl_port=443 ssl_certificate=... ssl_private_key=... ssl_options=no_sslv2:no_sslv3:no_tlsv1:no_tlsv1_1:no_tlsv1_2`. Keyring `client.rgw.rgwN` do `dev/cluster/start.sh` tạo và xuất.
+  RGW cũ (`ceph:8000`, HTTP) vẫn chạy nhưng không nằm trên đường đo (dùng cho admin API và `radosgw-admin`). Tổng cộng 4 daemon RGW cùng chạy suốt lượt đo.
+- **HAProxy**: thêm `bind :443 ssl crt ... ssl-min-ver TLSv1.3 alpn http/1.1` vào `deploy/dev/haproxy.cfg`; backend vẫn HTTP tới 3 gateway; đường HTTP `:8080` giữ nguyên.
+- **CA và chứng chỉ**: `dev/tls/gen.sh` sinh CA nội bộ + chứng chỉ cho `haproxy`, `rgw1`, `rgw2`, `rgw3`, **cùng loại khoá ECDSA P-256**, vào `dev/tls/out/` (đã đưa vào `.gitignore`; khoá riêng không vào git).
+  Kiểm bằng `openssl s_client`: cả bốn địa chỉ đều TLS 1.3, `TLS_AES_256_GCM_SHA384`, khoá 256 bit, xác minh qua CA đạt; thử TLS 1.2 vào RGW bị từ chối.
+- **Cổng 443 không publish ra máy chủ** (chỉ `127.0.0.1:18080` cho HTTP của HAProxy như trước); client chạy trong container `dev` cùng mạng compose.
+- **Client**: `tools/s3bench` thêm `-cacert` (HTTPS, TLS ≥ 1.3), `-endpoint a,b,c` (mỗi worker gắn một endpoint, nên `-c` kết nối chia đều; giữ keep-alive), `-mix bucket=min-max@trọng_số,...`
+  (ba cỡ cùng lúc, mỗi cỡ một bucket), `-interval 1m` (mỗi phút một dòng, thêm p95). Cờ cũ giữ nguyên.
+- **Kiểm tra** (`bench/run-tls-plan.sh check`): PUT và GET 329 object qua TLS ở cả hai hệ, 0 lỗi. Chia đều kết nối: client gửi RGW 110/109/110 PUT và 105/122/102 GET; phía RGW
+  (`ceph daemon ... perf dump`, `rgw.req`) nhận +215/+231/+212 request; phía HAProxy → gateway: 110/113/106 PUT 200 trên ba instance.
+  Gateway chạy `deploy/dev/packgw.yaml` không đổi: `lanes: 4`, `batch_bytes: 4 MiB`; bucket `clip-{2s,5s,30s}-r3` trên `pack.data.rep3` với `max_blob_mib: 16`;
+  bucket RGW `rgw-clip-{2s,5s,30s}-r3` với placement `rep3` (257 shard index như prod).
+
+### 12.2 Phương pháp
+
+- Tải (plan mục 2): W2 = 200.000–267.000 B, W5 = 500.000–667.000 B, W30 = 3.000.000–4.000.000 B (kích thước rải đều), WMIX = ba cỡ cùng lúc vào ba bucket, tỉ lệ số object 15 : 6 : 1
+  (trong 20 s thử: 544 : 215 : 41). Mỗi lần chọn cỡ ngẫu nhiên theo trọng số nên tỉ lệ giữ nguyên cả khi vòng kín. Khoá S3 dev lấy mặc định của `s3bench`, không in ra log.
+- **Công suất tối đa**: PUT vòng kín 256 kết nối, 60 s, **1 lần** mỗi ô.
+- **P3, P4**: PUT nhịp cố định 10 phút ở **50% và 80% công suất tối đa của hệ chậm hơn, cùng một nhịp cho hai hệ**. Hệ chậm hơn là RGW ở cả bốn tải (số object/s thấp hơn),
+  nên nhịp là 50%/80% công suất RGW: W2 108,27 và 173,24 object/s; W5 53,80 và 86,08; W30 8,09 và 12,95; WMIX 59,50 và 95,21. 1 lần mỗi ô.
+  `s3bench -rate -interval 1m`: nhịp mở (mỗi request có ô thời gian riêng), tối đa 256 request cùng lúc, độ trễ tính từ lúc gửi; một tiến trình cho cả 10 phút nên kết nối TLS không bị dựng lại giữa các phút.
+- Trong **mọi** lần chạy lấy mẫu mỗi 5 s: `iostat -dxk` cho 6 HDD giả lập và 3 SSD giả lập (thiết bị loop), `ceph osd perf`, `docker stats` của gateway, RGW, HAProxy, container `ceph`, client, `/proc/stat` của máy chủ,
+  `cost.usage` của iocost trên 6 HDD, và bộ đếm trước/sau của OSD như mục 3 (`snap`: số lần ghi HDD, deferred, WAL). Số thống kê chỉ lấy trong cửa sổ chạy của `s3bench`.
+- Chạy **tuần tự** (không song song hai hệ), gateway trước, RGW sau, cho từng nhịp. Giữa hai lần chạy: xoá dữ liệu cả hai hệ (`rados rm` thẳng object blob/index/data), khởi động lại gateway, chờ HDD rảnh;
+  khi máy chủ còn dưới 100 GB thì `bench/prodlike-reclaim.sh` (nên một số lần chạy bắt đầu ngay sau khi OSD vừa khởi động lại, cache nguội). Máy chủ thấp nhất còn 87 GB (không chạm ngưỡng dừng 40 GB). `noscrub`/`nodeep-scrub` bật trong lúc đo, đã bỏ.
+
+### 12.3 Công suất tối đa (PUT vòng kín, 256 kết nối, 60 s, 1 lần)
+
+| Tải | Hệ | object/s | MB/s | p50 ms | p95 ms | p99 ms | max ms | lỗi / 503 | IO ghi HDD / object |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| W2 | gateway | **244,7** | 57,1 | 1.037 | 1.581 | **1.835** | 2.314 | 0 / 0 | 2,77 |
+| W2 | RGW | 216,5 | 50,6 | 516 | 3.927 | 5.264 | 5.787 | 0 / 0 | 4,25 |
+| W5 | gateway | **119,5** | 69,8 | 2.082 | 3.217 | **3.492** | 4.228 | 0 / 0 | 5,75 |
+| W5 | RGW | 107,6 | 62,8 | 747 | 7.294 | 8.011 | 8.689 | 0 / 0 | 8,16 |
+| W30 | gateway | **26,4** | 92,5 | 9.371 | 11.718 | **12.582** | 13.782 | 0 / 0 | 29,16 |
+| W30 | RGW | 16,2 | 56,6 | 7.430 | 52.312 | 58.783 | 62.400 | 0 / 0 | 36,56 |
+| WMIX | gateway | **123,4** | 59,0 | 2.113 | 3.622 | **4.443** | 5.944 | 0 / 0 | 5,92 |
+| WMIX | RGW | 119,0 | 57,5 | 690 | 10.548 | 11.477 | 12.370 | 0 / 0 | 6,97 |
+
+- Object/s: gateway cao hơn RGW **+13% (W2), +11% (W5), +63% (W30), +4% (WMIX)**. Theo quy ước dưới 15% là ngang nhau thì chỉ W30 là hơn rõ; ba tải còn lại ngang nhau (sai số giữa các lần đo trước là 10–25%, ở đây mỗi ô chỉ 1 lần).
+- p99 của gateway thấp hơn RGW **65% (W2), 56% (W5), 79% (W30), 61% (WMIX)**, nhưng p50 **cao hơn**: gấp 2,0 lần (W2), 2,8 (W5), 1,3 (W30), 3,1 (WMIX). Ở 256 kết nối cả hai đã quá tải;
+  gateway chia đều thời gian chờ cho mọi request, RGW có đuôi dài (p95 gấp 7–15 lần p50 của chính nó).
+- Mỗi cỡ của WMIX (vòng kín): p99 gateway 4.417 / 4.476 / 4.034 ms (clip 2 s / 5 s / 30 s) so với RGW 11.458 / 11.463 / 11.610 ms; p50 gateway 2.253 / 1.699 / 1.526 ms so với RGW 667 / 710 / 876 ms.
+- Số lần ghi HDD mỗi object của gateway thấp hơn RGW ở cả bốn tải (−35%, −30%, −20%, −15%); byte ghi HDD / byte dữ liệu bằng nhau (3,01–3,04 so với 3,02–3,07, tức chỉ có hệ số bản sao).
+  Gateway gom 10,7 object mỗi lần append (W2), 7,7 (W5), 2,0 (W30), 4,2 (WMIX).
+
+### 12.4 Nhịp cố định 10 phút (P3 = 50%, P4 = 80%, cùng nhịp cho hai hệ)
+
+Mọi ô: **đạt đúng nhịp đặt ở từng phút, 0 lỗi, 0 lần 503** (phía client và `packgw_requests_total`), không có backlog tăng dần. Cột p50 và p99 là khoảng min–max của 10 số theo phút.
+
+| Tải | Mức | Nhịp (object/s) | Hệ | p50 ms | p99 ms (từng phút) | p99 cả 10 phút | max ms | IO ghi HDD / object |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| W2 | 50% | 108,27 | gateway | 344–362 | 482–1.048 | 527 | 1.612 | 7,05 |
+| W2 | 50% | 108,27 | RGW | **238–249** | 328–348 | **338** | 595 | 6,16 |
+| W2 | 80% | 173,24 | gateway | 408–442 | 593–996 | 639 | 1.315 | 4,50 |
+| W2 | 80% | 173,24 | RGW | **275–295** | 393–482 | **428** | 841 | 4,74 |
+| W5 | 50% | 53,80 | gateway | 259–320 | 409–488 | 458 | 646 | 14,50 |
+| W5 | 50% | 53,80 | RGW | **245–255** | 338–359 | **350** | 450 | 11,78 |
+| W5 | 80% | 86,08 | gateway | 446–530 | 677–1.361 | 893 | 1.958 | 9,57 |
+| W5 | 80% | 86,08 | RGW | **295–319** | 426–609 | **495** | 800 | 8,98 |
+| W30 | 50% | 8,09 | gateway | 240–279 | 297–375 | 341 | 544 | 38,94 |
+| W30 | 50% | 8,09 | RGW | **194–203** | 259–661 | **280** | 1.041 | 36,55 |
+| W30 | 80% | 12,95 | gateway | 308–374 | 506–1.806 | 999 | 2.528 | 38,98 |
+| W30 | 80% | 12,95 | RGW | **272–291** | 388–664 | **490** | 955 | 36,60 |
+| WMIX | 50% | 59,50 | gateway | 252–312 | 496–619 | 563 | 978 | 13,04 |
+| WMIX | 50% | 59,50 | RGW | **231–241** | 350–446 | **384** | 746 | 10,41 |
+| WMIX | 80% | 95,21 | gateway | 430–497 | 827–1.610 | 1.201 | 2.169 | 9,36 |
+| WMIX | 80% | 95,21 | RGW | **299–327** | 639–986 | **793** | 2.212 | 7,77 |
+
+**Ở mọi ô trong 8 cặp, gateway có p50 và p99 cao hơn RGW**: p99 cao hơn 22–104% (W2: +56%, +49%; W5: +31%, +80%; W30: +22%, +104%; WMIX: +47%, +51%), p50 cao hơn 16–59%.
+Kết quả này ngược với vòng kín ở 12.3: khi tải dưới công suất, RGW trả lời nhanh hơn; gateway chỉ thắng khi hàng đợi dài (suy đoán: nhờ gom lô, chưa kiểm chứng riêng).
+Mỗi cỡ trong WMIX (cả 10 phút) cũng vậy: ở 80%, p99 gateway 1.237 / 1.094 / 1.171 ms (2 s / 5 s / 30 s) so với RGW 764 / 793 / 953 ms; ở 50%, 522 / 515 / 722 so với 354 / 370 / 508 ms.
+
+Số lần ghi HDD mỗi object ở nhịp vừa: gateway **cao hơn** RGW ở 50% (W2 7,05 so với 6,16; W5 14,50 so với 11,78; W30 38,9 so với 36,6; WMIX 13,0 so với 10,4) vì ở nhịp này gateway gom được ít
+(W5 50%: 1,0 object mỗi append; W2 50%: 1,6; WMIX 50%: 1,0). Ở 80% hai hệ gần nhau (W2 4,50 so với 4,74 là hơn nhẹ; W5 9,57 so với 8,98; WMIX 9,36 so với 7,77).
+
+### 12.5 Mức bận đĩa, CPU
+
+Trung bình trong cửa sổ chạy của `s3bench`; "iocost" là phần ngân sách thiết bị của mô hình HDD đã dùng (như mục 3; %util của iostat bị dm-delay làm phồng nên không dùng làm độ bão hoà).
+HDD: trung bình 6 ổ (trong ngoặc: ổ bận nhất). SSD: 3 ổ giả lập (loop trên file, không giới hạn).
+
+| Lần chạy | iocost HDD | iostat %util HDD | HDD MiB/s mỗi ổ | SSD %util (đỉnh 5 s) | SSD IOPS mỗi ổ | commit OSD ms (avg / p95) |
+| --- | --- | --- | --- | --- | --- | --- |
+| W2 tối đa, gateway | 32,6 (36,3) | 85,7 | 27,1 | 79,8 (94,1) | 85 | 241 / 358 |
+| W2 tối đa, RGW | 44,8 (62,0) | 94,9 | 24,5 | 95,2 (97,4) | 91 | 183 / 219 |
+| W5 tối đa, gateway | 29,0 (34,8) | 84,3 | 33,9 | 91,0 (97,9) | 101 | 304 / 492 |
+| W5 tối đa, RGW | 40,7 (59,2) | 95,4 | 30,4 | 92,2 (95,7) | 86 | 195 / 247 |
+| W30 tối đa, gateway | 31,7 (37,0) | 83,9 | 42,8 | 63,1 (81,8) | 55 | 359 / 545 |
+| W30 tối đa, RGW | 25,5 (34,0) | 72,8 | 26,0 | 42,3 (65,8) | 51 | 291 / 512 |
+| WMIX tối đa, gateway | 39,4 (46,2) | 91,2 | 28,2 | 86,9 (97,8) | 86 | 268 / 402 |
+| WMIX tối đa, RGW | 37,2 (44,1) | 94,2 | 27,8 | 88,7 (93,0) | 90 | 185 / 231 |
+| W2 80%, gateway | 33,5 (35,9) | 94,4 | 19,8 | 91,2 (98,3) | 109 | 172 / 190 |
+| W2 80%, RGW | 32,5 (35,4) | 96,1 | 19,7 | 97,6 (98,2) | 106 | 172 / 185 |
+| W5 80%, gateway | 34,9 (37,5) | 94,6 | 24,4 | 88,3 (98,4) | 97 | 190 / 213 |
+| W5 80%, RGW | 33,0 (37,0) | 95,4 | 24,2 | 97,9 (98,6) | 104 | 184 / 202 |
+| W30 80%, gateway | 25,0 (31,0) | 71,0 | 21,8 | 57,3 (98,3) | 85 | 180 / 222 |
+| W30 80%, RGW | 21,2 (27,7) | 66,2 | 21,7 | 72,0 (97,8) | 101 | 161 / 189 |
+| WMIX 80%, gateway | 41,1 (47,0) | 96,1 | 22,5 | 91,6 (98,5) | 96 | 194 / 228 |
+| WMIX 80%, RGW | 32,9 (36,3) | 94,9 | 21,9 | 97,8 (98,6) | 108 | 179 / 201 |
+
+(Các ô 50% ở `tls-baseline-summary.txt`: iocost HDD 13–37%, SSD %util 45–98%.)
+
+CPU (% của một nhân, trung bình; tổng các container cùng loại):
+
+| Lần chạy | Gateway (3) | RGW (3) | HAProxy | container `ceph` (OSD, mon, RGW cũ) | client |
+| --- | --- | --- | --- | --- | --- |
+| W2 tối đa, gateway / RGW | 84 / 0 | 24 / 212 | 38 / 0 | 161 / 244 | 48 / 45 |
+| W5 tối đa, gateway / RGW | 72 / 0 | 36 / 182 | 34 / 0 | 159 / 193 | 29 / 27 |
+| W30 tối đa, gateway / RGW | 75 / 0 | 30 / 112 | 38 / 0 | 155 / 104 | 23 / 12 |
+| WMIX tối đa, gateway / RGW | 72 / 0 | 35 / 173 | 30 / 0 | 149 / 189 | 35 / 31 |
+| P4 W2 80%, gateway / RGW | 79 / 0 | 29 / 183 | 33 / 0 | 162 / 229 | 40 / 40 |
+| P4 WMIX 80%, gateway / RGW | 75 / 0 | 28 / 154 | 29 / 0 | 158 / 181 | 29 / 26 |
+
+(Cột RGW của hàng gateway và ngược lại là CPU nền của ba daemon RGW không nằm trên đường đo, ~25–35% của một nhân.)
+
+- **Không có nút thắt CPU ở phần mềm**: cả ba gateway cộng lại 0,3–0,85 nhân, HAProxy 0,14–0,38 nhân (đỉnh 5 s: 0,63), ba RGW cộng lại 0,8–2,1 nhân, client trung bình dưới 0,5 nhân (đỉnh 0,67); máy chủ dùng 3,4–6,9 trong 32 nhân. RAM lớn nhất: gateway tổng 2,98 GiB (W30, 256 kết nối), ba RGW 5,4 GiB.
+- **HDD không bão hoà theo iocost**: ở công suất tối đa iocost chỉ 25–45% (ổ bận nhất 34–62%), nhưng commit latency của OSD là 183–359 ms (so với 137–194 ms ở các nhịp 50–80%), hàng đợi HDD 2,9–5,3.
+  Vì mô hình iocost chỉ tính chi phí theo IOPS/băng thông, nút thắt thật nằm ở chuỗi commit của OSD (mỗi lần ghi WAL/RocksDB chờ 9 ms của dm-delay, như mục 2.3: `osd bench` chỉ 54 MiB/s) chứ không phải ngân sách iocost.
+  Mỗi HDD đọc+ghi 24–43 MiB/s khi tối đa (đã gồm 3 bản sao), sát giá trị `osd bench`.
+- **SSD giả lập bận 80–98% ở hầu hết các lần chạy trừ W30** (kể cả mức 50% của W2, W5, WMIX), với chỉ 85–135 lần ghi mỗi giây mỗi ổ (W30 chỉ 50–100 ghi/s, bận 42–72%). Nguyên nhân: các "SSD" là loop trên file của ext4 trên đĩa ảo của máy chủ, mỗi commit đồng bộ (`fsync`)
+  tốn 4–10 ms (fio đo trực tiếp trên cùng hệ tệp: 170 IOPS ghi 4 KiB `fsync` ở qd1, 481 ở qd4). Cả gateway (`omap_get` + `omap_set_if` cho mỗi object) lẫn RGW (index bucket) đều ghi index lên các ổ này, nên **SSD giả lập là nút thắt chung** và
+  tiêu chí C5 (SSD bận < 70%) không đạt cho cả hai hệ trong môi trường này. Mức bận nền: khi cụm rảnh các ổ này chỉ ~2% (4 ghi/s), nhưng các daemon RGW tạo ra các đợt tải nền
+  (~700–1.000 op/s đọc + ~400–650 op/s ghi lên pool `default.rgw.log`; các op quan sát được nhắm vào object `gc.N`; kéo dài hơn 9 phút sau khi khởi động lại RGW; chưa xác định chu kỳ) và các đợt này nằm trong mọi lần chạy của cả hai hệ
+  (ví dụ W30 50%: 65 ghi/s nền trong khi tải chỉ ~8 object/s).
+
+### 12.6 Chẩn đoán: vì sao gateway chậm hơn ở nhịp cố định (đo thêm, không thuộc plan)
+
+Vì kết quả 12.4 ngược với 12.3 và gateway luôn chạy trước RGW trong mỗi cặp, đã đo thêm W2 nhịp 108,27 object/s (50%), mỗi đường vào 3 phút, **xen kẽ thứ tự** và thêm đường gateway **không TLS**
+(HAProxy `:8080` HTTP). Bảng (`diag-*` trong `tls-baseline.jsonl`):
+
+| Thứ tự | Đường vào | p50 ms (từng phút) | p95 ms | p99 ms | max ms |
+| --- | --- | --- | --- | --- | --- |
+| 1 | RGW TLS | 234 / 239 / 244 | 302 | 334 | 589 |
+| 2 | gateway, HAProxy TLS :443 | 362 / 355 / 347 | 460 | 511 | 640 |
+| 3 | gateway, HAProxy HTTP :8080 | 347 / 338 / 336 | 441 | 498 | 803 |
+| 4 | RGW TLS | 237 / 238 / 238 | 302 | 331 | 385 |
+| 5 | gateway, HAProxy TLS :443 | 368 / 362 / 353 | 470 | 523 | 689 |
+
+- **Thứ tự chạy không giải thích được chênh lệch** (RGW chạy trước và chạy sau đều ~238 ms; gateway chạy thứ 2 và thứ 5 đều ~355–365 ms).
+- **TLS và hop HAProxy tốn ~15–25 ms p50** (trung bình các phút: TLS 355 và 361 so với HTTP 337 ms), chỉ là một phần nhỏ trong ~120 ms chênh lệch với RGW.
+- Phần còn lại nằm trong đường PUT của gateway: mỗi PUT gồm tuần tự `append` vào blob (chung lô với object khác, trên HDD) → `omap_get` (kiểm trùng, `dedupe: check`) → `omap_set_if` (index), hai lần sau nằm trên SSD (`Store.Put`/`putIfAbsent` trong `internal/packstore/packstore.go`); đếm phía gateway ở W2 50%: 0,62 `append`, 0,99 `omap_get`, 1,00 `omap_set_if` mỗi object.
+  **Suy đoán chưa kiểm chứng**: hai lần tuần tự đi qua SSD giả lập sau khi ghi blob xong (đang bận 85–98%, mỗi commit 4–10 ms, hàng đợi ~1,5) cộng với chờ gom lô trước khi `append`. Cần đo từng chặng trong gateway (hoặc ghi vết thời gian từng RADOS op) mới kết luận được; không đụng `internal/` trong lượt này.
+- So với các số đo HTTP trước đây (mục 11.2: gateway 3 instance, batch 4 MiB, c=256: 299–309 object/s clip 2 s), W2 hôm nay chỉ 245 object/s (−18–21%); RGW 217 object/s (3 RGW, TLS) gần bằng 230 object/s của 1 RGW HTTP.
+  Việc có 3 RGW thay vì 1 không làm RGW nhanh hơn, phù hợp với kết luận storage (HDD và SSD giả lập) là giới hạn. Mức giảm của gateway chưa tách được giữa TLS, HAProxy và các daemon RGW nền (chưa đo vòng kín không TLS). W30: 26,4 object/s hôm nay
+  so với 19 trước đây vì khác kích thước (3–4 MB, trung bình 3,5 MB, so với 2–4 MB) và `batch_bytes` 4 MiB (2,0 object mỗi append, trước đây 1 MiB nên mỗi object một append); 92 so với 57 MB/s.
+
+### 12.7 Đối chiếu tiêu chí của plan (mục 5)
+
+**C1 (PUT của gateway vượt trội RGW: object/s tối đa cao hơn VÀ p99 thấp hơn ít nhất 50%, ở cả bốn tải, 0 lỗi, 0 lần 503): KHÔNG ĐẠT.**
+
+| Tải | Object/s tối đa (P2) | p99 vòng kín 256 kết nối (P2) | P3 (50%): p99 gateway / RGW | P4 (80%): p99 gateway / RGW | Kết luận |
+| --- | --- | --- | --- | --- | --- |
+| W2 | +13% (ngang nhau) | **−65%** (đạt) | 527 / 338 ms (**+56%**) | 639 / 428 ms (**+49%**) | không đạt |
+| W5 | +11% (ngang nhau) | **−56%** (đạt) | 458 / 350 ms (**+31%**) | 893 / 495 ms (**+80%**) | không đạt |
+| W30 | **+63%** (đạt) | **−79%** (đạt) | 341 / 280 ms (**+22%**) | 999 / 490 ms (**+104%**) | không đạt |
+| WMIX | +4% (ngang nhau) | **−61%** (đạt) | 563 / 384 ms (**+47%**) | 1.201 / 793 ms (**+51%**) | không đạt |
+
+- Đạt: p99 ở vòng kín 256 kết nối thấp hơn RGW 56–79% ở cả bốn tải; object/s tối đa cao hơn ở cả bốn tải nhưng chỉ W30 vượt ngưỡng 15%; 0 lỗi, 0 lần 503 ở mọi lần chạy.
+- **Không đạt**: ở nhịp cố định (P3, P4), thước đo mà plan coi là chính vì camera gửi theo nhịp, gateway có p50 và p99 **cao hơn** RGW ở cả 16 ô (8 cặp tải × mức, gồm từng cỡ trong WMIX).
+  Phần "p99 thấp hơn 50%" ở vòng kín là hiệu ứng hàng đợi dài (gateway công bằng hơn khi quá tải), không phải gateway nhanh hơn ở tải thực.
+  Chênh lệch này lặp lại khi đổi thứ tự và bỏ TLS (12.6), nên không phải do thứ tự chạy hay chi phí TLS.
+
+**C4 (HDD còn dư ≥ 20% thời gian rảnh ở nhịp 80%): ĐẠT theo iocost nhưng không có ý nghĩa; KHÔNG ĐẠT nếu đo bằng %util.**
+
+| Tải (P4, 80%) | iocost HDD gateway (ổ bận nhất) | iocost HDD RGW | HDD rảnh theo iocost (gateway) | %util iostat gateway / RGW |
+| --- | --- | --- | --- | --- |
+| W2 | 33,5% (35,9) | 32,5% | 66% | 94,4 / 96,1 |
+| W5 | 34,9% (37,5) | 33,0% | 65% | 94,6 / 95,4 |
+| W30 | 25,0% (31,0) | 21,2% | 75% | 71,0 / 66,2 |
+| WMIX | 41,1% (47,0) | 32,9% | 59% | 96,1 / 94,9 |
+
+- Theo iocost, HDD dùng 25–41% ở 80% nhịp, dư 59–75% (hơn ngưỡng 20% nhiều), và RGW cũng vậy (21–33%). Nhưng ở **công suất tối đa** iocost cũng chỉ 25–45% (cả hai hệ): HDD giả lập chưa hề hết ngân sách khi hệ đã bão hoà (nút thắt là chuỗi commit của OSD và SSD giả lập, 12.5),
+  nên "còn dư HDD" không đủ để kết luận có chỗ cho LC. Theo %util, HDD bận 94–96% ở W2, W5, WMIX (dư dưới 6%) nhưng %util bị dm-delay làm phồng nên cũng không dùng được. Vì vậy C4 **chưa kết luận được** bằng số đo này; cần L2 (PUT 80% cùng lúc với LC), chưa chạy.
+- Phần còn lại của C4 ở tải tối đa (P2): CPU không chạm trần (12.5) — đạt; số lần ghi HDD mỗi object thấp hơn RGW ở cả bốn tải (2,77 so với 4,25; 5,75 so với 8,16; 29,2 so với 36,6; 5,92 so với 6,97) — **đạt**; hệ số byte ghi bằng nhau (~3,0) — ngang nhau.
+  Ở nhịp vừa (P3, P4) số lần ghi HDD mỗi object của gateway lại **cao hơn** RGW ở 7/8 ô (12.4).
+- C5 (phụ): SSD bận 80–98% ở hầu hết các lần chạy cả hai hệ (12.5): không đạt cho cả hai, do môi trường mô phỏng.
+
+### 12.8 Giới hạn của lượt đo này
+
+1. Mỗi ô **1 lần** (công suất tối đa 60 s, P3/P4 10 phút); sai số giữa các lần với clip 2 s trước đây là 10–25%. Chênh lệch dưới 15% coi là ngang nhau. Kết luận chỉ dựa vào chênh lệch lớn hơn hoặc lặp lại ở nhiều ô; chênh lệch p50/p99 ở 12.4 lặp lại ở 16/16 ô và ở phép chẩn đoán 12.6.
+2. Nhịp P3/P4 lấy theo RGW (hệ chậm hơn ở cả bốn tải), nên 80% nhịp RGW chỉ bằng 71% (W2), 72% (W5), 49% (W30), 77% (WMIX) công suất tối đa của gateway; gateway chưa được đo ở sát công suất của nó với nhịp cố định.
+3. SSD giả lập (loop trên ext4, `fsync` 4–10 ms) bão hoà ở 85–135 ghi/s mỗi ổ và các daemon RGW tạo tải nền không đều trên pool log (12.5): số tuyệt đối (đặc biệt p50) bị ảnh hưởng, cả hai hệ chịu như nhau; C5 không đánh giá được ở môi trường này.
+   Chưa đo lại khi tắt hết daemon RGW nền (không làm được với hệ RGW).
+4. Ghi HDD của mô hình (write cache tắt, `osd bench` 54 MiB/s) chậm hơn prod ~3 lần (mục 2.3): số tuyệt đối là cận dưới; so sánh tương đối vẫn dùng được.
+5. Client (`s3bench`) và cụm cùng một máy chủ; client dùng trung bình dưới 0,5 nhân, máy chủ 3,4–6,9 trong 32 nhân, nên không phải nút thắt.
+6. Dữ liệu được xoá giữa các lần chạy nhưng ảnh đĩa (sparse) chỉ nhỏ lại khi `prodlike-reclaim.sh` chạy; một số lần chạy bắt đầu ngay sau khi OSD khởi động lại (cache nguội), cả hai hệ đều gặp.
+7. **Chưa đo**: P1 (64 kết nối), P2 lặp lại 3 lần, G1/G2 (GET), L1–L3 (LC), tải vòng kín không TLS để tách chi phí TLS/HAProxy khỏi chênh lệch với số đo HTTP cũ, tối ưu HAProxy (plan mục 7 việc 9).
+8. Kết quả không bất thường về bậc độ lớn so với các lần đo HTTP trước (khác 10–60%, đã giải thích ở 12.6 trừ phần giảm của gateway ở W2/W5, chưa tách được nguyên nhân).
+
+### 12.9 Chạy lại
+
+```
+bench/run-tls-plan.sh check                 # TLS, PUT/GET, chia đều kết nối (xoá dữ liệu sau đó)
+bench/run-tls-plan.sh cal:W2 cal:W5 cal:W30 cal:WMIX      # công suất tối đa (vòng kín 256 kết nối, 60 s)
+bench/run-tls-plan.sh sus:W2 sus:W5 sus:W30 sus:WMIX      # P3 và P4, mỗi lần 10 phút, hai hệ, cùng nhịp
+bench/run-tls-plan.sh diag:W2               # chẩn đoán 12.6
+bench/run-tls-plan.sh summary               # = python3 bench/tls-summary.py
+PREFIX=tls-accept CAL_FROM=tls-baseline bench/run-tls-plan.sh sus:W2   # lượt nghiệm thu: ghi vào tls-accept*, dùng lại nhịp của lượt lấy mốc
+```
+
+Biến (đầu `bench/run-tls-plan.sh`): `PREFIX` (tiền tố file kết quả), `CAL_FROM` (lấy công suất tối đa từ file nào), `SUS_RATE_<tải>_<mức>` (ép nhịp), `SYSTEMS` (`gw rgw`), `SUS_MIN`, `SUS_PCTS`, `CAL_D`, `CAL_C`, `MINFREE`, `RECLAIM_BELOW`.
+Dựng môi trường: `dev/tls/gen.sh` (CA và chứng chỉ), `docker compose up -d rgw1 rgw2 rgw3 haproxy` sau khi `dev/cluster/start.sh` đã xuất keyring (container `ceph` khởi động lại cho keyring `client.rgw.rgwN`, nếu cụm dựng trước khi có thay đổi này thì chạy lại `ceph auth get-or-create` như trong `start.sh`).
+Chạy script này sẽ khởi động lại `packgw` và xoá dữ liệu trong sáu bucket `clip-*-r3` và `rgw-clip-*-r3` (chỉ dev).

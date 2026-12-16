@@ -7,6 +7,8 @@
 #   cal:<tai>      hieu chuan: PUT vong kin CAL_C ket noi (256), CAL_D (60 s), CAL_N lan (1) -> object/s toi da moi he
 #   sus:<tai>      P3 va P4: PUT nhip co dinh SUS_MIN phut (10) o SUS_PCTS (50 80) % cong suat toi da cua HE CHAM HON,
 #                  CUNG MOT NHIP cho hai he; moi phut mot dong ket qua (s3bench -interval 1m)
+#   diag:<tai>     chan doan thu tu va TLS: PUT nhip 50% DIAG_MIN phut (3) lan luot rgw, gw (https), gwhttp (HAProxy :8080 khong TLS), rgw, gw;
+#                  loai tru thien lech "he chay truoc" va do chi phi TLS/HAProxy. Khong phai mot buoc cua plan.
 #   purge          xoa du lieu o ca hai he (+ thu hoi dia neu may con < RECLAIM_BELOW GB)
 #   reclaim        bench/prodlike-reclaim.sh
 #   summary        python3 bench/tls-summary.py
@@ -30,13 +32,13 @@ CA=/src/dev/tls/out/ca.crt
 LOADS=${LOADS:-W2 W5 W30 WMIX}; SYSTEMS=${SYSTEMS:-gw rgw}
 CAL_C=${CAL_C:-256}; CAL_D=${CAL_D:-60s}; CAL_N=${CAL_N:-1}
 SUS_MIN=${SUS_MIN:-10}; SUS_PCTS=${SUS_PCTS:-50 80}; SUS_C=${SUS_C:-256}
-declare -A EP=([gw]="https://haproxy:443" [rgw]="https://rgw1:443,https://rgw2:443,https://rgw3:443")
+declare -A EP=([gw]="https://haproxy:443" [rgw]="https://rgw1:443,https://rgw2:443,https://rgw3:443" [gwhttp]="http://haproxy:8080")   # gwhttp: chi cho diag (khong TLS)
 declare -A BK=([gw-2s]=clip-2s-r3 [gw-5s]=clip-5s-r3 [gw-30s]=clip-30s-r3 [rgw-2s]=rgw-clip-2s-r3 [rgw-5s]=rgw-clip-5s-r3 [rgw-30s]=rgw-clip-30s-r3)
 declare -A MIN=([2s]=200000 [5s]=500000 [30s]=3000000) MAX=([2s]=267000 [5s]=667000 [30s]=4000000) WT=([2s]=15 [5s]=6 [30s]=1)
 
 # loadargs <he> <tai>: doi so bucket/kich thuoc cua s3bench
 loadargs() {
-  local s=$1 clip
+  local s=${1%http} clip      # gwhttp dung bucket cua gw
   case $2 in
     W2) clip=2s;; W5) clip=5s;; W30) clip=30s;;
     WMIX) local m=""; for clip in 2s 5s 30s; do m="$m,${BK[$s-$clip]}=${MIN[$clip]}-${MAX[$clip]}@${WT[$clip]}"; done; echo "-mix ${m#,}"; return;;
@@ -88,12 +90,12 @@ body() { # $1 tag $2 he $3 tai $4... doi so s3bench them
 }
 run1() { # $1 tag $2 he $3 tai $4... doi so s3bench them
   local tag=$1 s=$2
-  [ $s = gw ] && gwsnap "$RAW/$tag.gw.pre"
+  [ ${s%http} = gw ] && gwsnap "$RAW/$tag.gw.pre"
   watchdog "$tag" & local wd=$!
   sample_start "$tag"
   measure "$tag" body "$@"
   sample_stop; kill $wd 2>/dev/null; wait $wd 2>/dev/null
-  if [ $s = gw ]; then gwsnap "$RAW/$tag.gw.post"; python3 bench/prodlike-gwstat.py "$RAW" "$tag" >> $GWJ && tail -1 $GWJ | cut -c1-300; fi
+  if [ ${s%http} = gw ]; then gwsnap "$RAW/$tag.gw.post"; python3 bench/prodlike-gwstat.py "$RAW" "$tag" >> $GWJ && tail -1 $GWJ | cut -c1-300; fi
   [ -f "$RAW/ABORT" ] && { log "DUNG: $(cat $RAW/ABORT)"; exit 2; }
 }
 
@@ -196,6 +198,19 @@ step_sus() { # $1 tai
   done
 }
 
+step_diag() { # $1 tai
+  local ld=$1 s dn cg cr slow rate
+  cg=$(get_cap gw $ld); cr=$(get_cap rgw $ld)
+  slow=$(python3 -c "print(min($cg,$cr))"); rate=$(python3 -c "print(round($slow*0.5, 2))")
+  dn=0   # khong dung i: snap/blkstat cua prodlike-lib.sh ghi de i toan cuc
+  for s in rgw gw gwhttp rgw gw; do
+    dn=$((dn+1))
+    log "diag $dn: $s $ld $rate object/s, ${DIAG_MIN:-3} phut"
+    run1 diag-$s-$ld-$dn $s $ld -c $SUS_C -d $(( ${DIAG_MIN:-3}*60 ))s -rate $rate -interval 60s
+    purge_all
+  done
+}
+
 # ---- khoi dong ----
 $DC exec -T dev sh -c 'cd /src && nice -n 10 go build -o /tmp/s3bench ./tools/s3bench' || { echo "khong build duoc s3bench"; exit 1; }
 rm -f "$RAW/ABORT"
@@ -209,7 +224,7 @@ STEPS=${*:-check}
 for s in $STEPS; do
   log "######## buoc $s"
   case ${s%%:*} in
-    check) step_check;; cal) step_cal ${s#*:};; sus) step_sus ${s#*:};;
+    check) step_check;; diag) step_diag ${s#*:};; cal) step_cal ${s#*:};; sus) step_sus ${s#*:};;
     purge) purge_all;; reclaim) bench/prodlike-reclaim.sh;;
     summary) python3 bench/tls-summary.py;;
     *) log "buoc khong biet: $s";;

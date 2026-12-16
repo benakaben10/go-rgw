@@ -183,6 +183,20 @@ for pct in (50, 80):
             P(f"| {pct} | {sysname(s)} | {c['bucket'].replace('rgw-', '').replace('-r3', '')} | {f(c['ops_per_s'], 2)} | {f(c['p50_ms'])} | {f(c['p95_ms'])} | {f(c['p99_ms'])} | {f(c['max_ms'])} |")
 P()
 
+# ---------------- chan doan (diag): thu tu chay va chi phi TLS/HAProxy ----------------
+diag = [r for r in client if re.fullmatch(r'diag-(gw|rgw|gwhttp)-\w+-\d+', r['label'])]
+if diag:
+    P('## Chẩn đoán: PUT nhịp 50% trong 3 phút, đổi thứ tự chạy và bỏ TLS (không thuộc plan)')
+    P()
+    P('| Thứ tự | Đường vào | Nhịp (object/s) | Đạt | p50 ms (từng phút) | p95 ms | p99 ms | max ms | lỗi |')
+    P('| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    names = {'gw': 'gateway qua HAProxy TLS :443', 'rgw': 'RGW TLS (3 địa chỉ)', 'gwhttp': 'gateway qua HAProxy HTTP :8080'}
+    for r in diag:
+        m = re.fullmatch(r'diag-(gw|rgw|gwhttp)-(\w+)-(\d+)', r['label'])
+        mins = [x for x in client if x['label'].startswith(r['label'] + '-m')]
+        P(f"| {m[3]} | {names[m[1]]} | {f(r['rate'], 2)} | {f(r['ops_per_s'], 1)} | {'/'.join(f(x['p50_ms']) for x in mins)} | {f(r['p95_ms'])} | {f(r['p99_ms'])} | {f(r['max_ms'])} | {r['errors']} |")
+    P()
+
 # ---------------- tai nguyen ----------------
 P('## Mức bận đĩa và CPU trong cửa sổ chạy của s3bench (mẫu 5 s)')
 P()

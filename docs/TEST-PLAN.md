@@ -1,6 +1,7 @@
 # Test plan: gateway (packgw) so với RGW cho clip 2 s, 5 s, 30 s
 
-Trạng thái: **người dùng đã chốt ngày 2026-12-16**; đang chuẩn bị môi trường và chạy lượt lấy mốc (mục 8).
+Trạng thái (2026-12-16): **người dùng đã chốt**; **môi trường TLS đã dựng và lượt lấy mốc (mục 8, bước a và b) đã chạy xong** với code gateway hiện tại; số đo ở mục 6.2 và `docs/REPORT-prodlike.md` mục 12.
+Chưa làm: tối ưu gateway (mục 7 việc 1–4 và 9) và lượt nghiệm thu (bước c, d); P1, G1, G2, L1–L3 chưa chạy lần nào qua TLS.
 Các mục ghi "đề xuất" là do người lập plan tự chọn; các mục ghi "người dùng chốt" là quyết định của người dùng.
 
 ## 1. Yêu cầu của người dùng (nguyên văn, đã tách ý)
@@ -131,7 +132,9 @@ Về C4 (người dùng chốt: phải chừa hiệu năng đĩa cho LC, không 
 - Khi PUT 80% và LC chạy cùng lúc (L2): HDD bận ≥ 90% (không bỏ phí), PUT vẫn theo kịp nhịp, p99 PUT tăng không quá 20% so với P4, và LC vẫn xong trong ngưỡng của C3.
 - Ở tải tối đa (P2): đĩa là thứ giới hạn chứ không phải gateway hay HAProxy (CPU chưa chạm trần), và số lần ghi HDD mỗi object cùng hệ số byte ghi **thấp hơn RGW**.
 
-## 6. Hiện trạng so với tiêu chí (số đo ngày 2026-12-16, kích thước cũ, 3 gateway so với 1 RGW)
+## 6. Hiện trạng so với tiêu chí
+
+### 6.1 Số đo cũ (2026-12-16, kích thước cũ, HTTP, 3 gateway so với 1 RGW)
 
 | Tiêu chí | Hiện trạng | Đánh giá |
 | --- | --- | --- |
@@ -144,23 +147,46 @@ Về C4 (người dùng chốt: phải chừa hiệu năng đĩa cho LC, không 
 | C5 | chưa đo mức bận của SSD | chưa biết |
 | WMIX | chưa đo | chưa biết |
 
-Kết luận: với code hiện tại, plan này **nhiều khả năng không đạt C1 và C4**. Vì mục tiêu là tối ưu trên phần cứng hiện có, các tối ưu ở mục 7 là một phần của công việc: làm xong rồi mới chạy plan để nghiệm thu.
+### 6.2 Lượt lấy mốc qua TLS, 3 gateway so với 3 RGW (2026-12-16, `docs/REPORT-prodlike.md` mục 12)
+
+Kích thước theo mục 2 (W2 200–267 KB, W5 500–667 KB, W30 3–4 MB, WMIX 15 : 6 : 1), code gateway hiện tại (`lanes: 4`, `batch_bytes: 4 MiB`), mỗi ô 1 lần. Nhịp P3/P4 lấy theo RGW (hệ chậm hơn ở cả bốn tải), cùng nhịp cho hai hệ.
+
+| Tải | Object/s tối đa (256 kết nối): gateway / RGW | p99 vòng kín: gateway / RGW | P3 (50%) p50, p99: gateway / RGW | P4 (80%) p50, p99: gateway / RGW |
+| --- | --- | --- | --- | --- |
+| W2 | 244,7 / 216,5 (+13%, ngang nhau) | 1.835 / 5.264 ms (−65%) | 344–362, 527 / 238–249, 338 ms | 408–442, 639 / 275–295, 428 ms |
+| W5 | 119,5 / 107,6 (+11%, ngang nhau) | 3.492 / 8.011 ms (−56%) | 259–320, 458 / 245–255, 350 ms | 446–530, 893 / 295–319, 495 ms |
+| W30 | 26,4 / 16,2 (+63%) | 12.582 / 58.783 ms (−79%) | 240–279, 341 / 194–203, 280 ms | 308–374, 999 / 272–291, 490 ms |
+| WMIX | 123,4 / 119,0 (+4%, ngang nhau) | 4.443 / 11.477 ms (−61%) | 252–312, 563 / 231–241, 384 ms | 430–497, 1.201 / 299–327, 793 ms |
+
+Mọi lần chạy: 0 lỗi, 0 lần 503, theo kịp nhịp. Số lần ghi HDD mỗi object ở tải tối đa: gateway thấp hơn RGW (2,77 so với 4,25; 5,75 so với 8,16; 29,2 so với 36,6; 5,92 so với 6,97); ở nhịp 50% gateway cao hơn (7,05 so với 6,16 ở W2; 14,5 so với 11,8 ở W5).
+CPU không phải nút thắt (gateway 3 instance cộng lại 0,3–0,85 nhân, HAProxy 0,14–0,38, RGW 0,8–2,1). HDD theo iocost chỉ 25–45% ngay cả ở tải tối đa; **SSD giả lập bận 80–98%** ở hầu hết các lần chạy cả hai hệ (loop trên ext4, `fsync` 4–10 ms), nên C5 không đạt cho cả hai hệ trong môi trường này.
+
+| Tiêu chí | Kết quả lượt lấy mốc |
+| --- | --- |
+| C1 | **Không đạt**: p99 vòng kín thấp hơn RGW 56–79% ở cả bốn tải, object/s cao hơn nhưng chỉ W30 vượt 15%; **ở nhịp cố định (P3, P4) gateway có p50 và p99 cao hơn RGW ở cả 16 ô** (p99 +22% đến +104%). Chẩn đoán (đổi thứ tự, bỏ TLS) cho thấy chênh lệch ~120 ms p50 ở W2 không do thứ tự chạy, TLS hay HAProxy (chỉ ~15–25 ms). |
+| C4 | **Chưa kết luận**: ở 80% nhịp HDD chỉ dùng 25–41% theo iocost (dư ≥ 59%, đạt về hình thức, RGW 21–33%), nhưng ở tải tối đa iocost cũng chỉ 25–45%, tức HDD chưa hết ngân sách khi hệ đã bão hoà; L2 (PUT 80% cùng LC) chưa chạy. Số lần ghi HDD mỗi object ở P2 thấp hơn RGW (đạt), nhưng ở nhịp vừa cao hơn RGW ở 7/8 ô. |
+| C5 | Không đạt cho cả hai hệ (SSD giả lập bận 80–98%); bị giới hạn bởi môi trường mô phỏng. |
+| WMIX | Đã đo (bảng trên và từng cỡ ở mục 12.3, 12.4). |
+
+Kết luận (số cũ ở bảng 6.1, không so trực tiếp được với 6.2): với code hiện tại, plan này **nhiều khả năng không đạt C1 và C4**. Vì mục tiêu là tối ưu trên phần cứng hiện có, các tối ưu ở mục 7 là một phần của công việc: làm xong rồi mới chạy plan để nghiệm thu.
 
 ## 7. Việc cần làm trước khi chạy (đề xuất)
+
+Việc 5–8 đã xong (`dev/tls/gen.sh`, `dev/cluster/rgw-tls.sh`, `tools/s3bench`, `bench/run-tls-plan.sh`; chi tiết ở `docs/REPORT-prodlike.md` mục 12.1). Việc 1–4 và 9 chưa làm.
 
 1. Dồn ghi vào ít làn thay vì trải đều (để gom lô được ở tải vừa).
 2. Căn mỗi lô theo 4 KiB trên pool replica 3 (tránh ghi lại block dở qua WAL).
 3. Gom ghi index theo lô.
 4. Đường ghi riêng cho clip 30 s để hạ p50.
-5. Thêm 2 RGW vào cụm thử (tổng 3), bật TLS trên cổng 443 cho cả ba, không đặt sau HAProxy.
-6. Bật TLS trên cổng 443 của HAProxy trước gateway; tạo CA nội bộ và chứng chỉ cho `haproxy` và `rgw1..3`.
-7. Công cụ đo (`tools/s3bench`): thêm HTTPS với CA tuỳ chọn, và nhận nhiều endpoint để chia đều kết nối cho 3 RGW.
-8. Thêm tải trộn nhiều bucket và lấy mẫu `iostat` vào script đo.
+5. **[xong 2026-12-16]** Thêm 2 RGW vào cụm thử (tổng 3), bật TLS trên cổng 443 cho cả ba, không đặt sau HAProxy.
+6. **[xong 2026-12-16]** Bật TLS trên cổng 443 của HAProxy trước gateway; tạo CA nội bộ và chứng chỉ cho `haproxy` và `rgw1..3`.
+7. **[xong 2026-12-16]** Công cụ đo (`tools/s3bench`): thêm HTTPS với CA tuỳ chọn, và nhận nhiều endpoint để chia đều kết nối cho 3 RGW.
+8. **[xong 2026-12-16]** Thêm tải trộn nhiều bucket và lấy mẫu `iostat` vào script đo.
 9. Tối ưu HAProxy cho gateway (`maxconn`, keep-alive tới backend, số luồng) để chặng TLS không thành nút thắt.
 
 ## 8. Thứ tự chạy và thời gian ước tính
 
-Trình tự tổng: (a) chuẩn bị môi trường TLS và công cụ đo (mục 7, việc 5–8); (b) **lượt lấy mốc**: P3, P4 cho bốn tải, hai hệ, code hiện tại; (c) tối ưu gateway (mục 7, việc 1–4 và 9); (d) chạy đủ plan dưới đây để nghiệm thu.
+Trình tự tổng: (a) chuẩn bị môi trường TLS và công cụ đo (mục 7, việc 5–8) **[xong]**; (b) **lượt lấy mốc**: P3, P4 cho bốn tải, hai hệ, code hiện tại **[xong, mục 6.2]**; (c) tối ưu gateway (mục 7, việc 1–4 và 9); (d) chạy đủ plan dưới đây để nghiệm thu.
 
 | Bước | Nội dung | Ước tính |
 | --- | --- | --- |
