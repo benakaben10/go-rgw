@@ -1,0 +1,190 @@
+# Test plan: gateway (packgw) so với RGW cho clip 2 s, 5 s, 30 s
+
+Trạng thái: **người dùng đã chốt ngày 2026-12-16**; đang chuẩn bị môi trường và chạy lượt lấy mốc (mục 8).
+Các mục ghi "đề xuất" là do người lập plan tự chọn; các mục ghi "người dùng chốt" là quyết định của người dùng.
+
+## 1. Yêu cầu của người dùng (nguyên văn, đã tách ý)
+
+1. Test các case video **2 s, 5 s, 30 s riêng biệt** và **case trộn lẫn**.
+2. Kích thước **suy ra từ file 30 s (3–4 MB)**.
+3. So sánh **gateway và RGW** ở hai khía cạnh: **latency PUT/GET** và **LC** (xoá khi hết hạn).
+4. Tiêu chí đạt:
+   - Latency PUT của gateway **thấp hơn RGW vượt trội**.
+   - LC **chạy nhanh hơn**.
+   - **Sử dụng hết hiệu năng (tối ưu) của HDD và SSD** theo cấu hình cụm production đã cung cấp.
+5. **Mục tiêu là tối ưu với cấu hình phần cứng hiện đang có**: không thêm đĩa, không đổi phần cứng; mọi cải thiện phải đến từ phần mềm và cấu hình gateway.
+6. Đường vào của hai hệ:
+   - **RGW: 3 tiến trình, tự phục vụ TLS trên cổng 443, không qua HAProxy.**
+   - **Gateway: HAProxy đứng trước và kết thúc TLS**, phía sau là các gateway.
+
+## 2. Tải
+
+Bitrate suy ra từ file 30 s: 3–4 MB / 30 s = 100–133 KB/s.
+
+| Tải | Kích thước object | Object mỗi camera mỗi ngày |
+| --- | --- | --- |
+| W2: clip 2 s | 200–267 KB | 43.200 |
+| W5: clip 5 s | 500–667 KB | 17.280 |
+| W30: clip 30 s | 3–4 MB | 2.880 |
+| WMIX: trộn | cả ba cỡ trên, vào cùng một cụm cùng lúc | theo tỉ lệ dưới |
+
+Kích thước rải đều trong khoảng. Lưu ý: các lần đo trước dùng 2–4 MB cho 30 s (130–270 KB, 330–670 KB), nên số cũ không so trực tiếp được.
+
+**Tỉ lệ trộn của WMIX** (người dùng giao cho người lập plan chọn): số camera bằng nhau cho ba loại, tức tỉ lệ số object 15 : 6 : 1 (2 s : 5 s : 30 s) và lượng byte bằng nhau 1 : 1 : 1. Mỗi cỡ clip ghi vào bucket riêng; latency báo riêng cho từng cỡ và gộp chung.
+
+## 3. Môi trường
+
+Giả lập theo cấu hình production đã cung cấp (chi tiết ở `docs/REPORT-prodlike.md` mục 2):
+
+| Hạng mục | Production | Cụm thử |
+| --- | --- | --- |
+| Ceph | 19.2.7 | 19.2.7 |
+| HDD | 6 host × 60 HDD 20 TB SAS 7200 vòng | 6 HDD giả lập, mỗi cái một host ảo: trễ 9 ms, 165 IOPS ngẫu nhiên, 266 MiB/s |
+| DB/WAL của OSD HDD | nằm trên HDD | nằm trên HDD giả lập |
+| SSD | 2 mỗi host, chứa index/meta | 3 OSD class `ssd` |
+| Pool dữ liệu | replica 3, failure domain `host` | replica 3, failure domain `host` |
+| BlueStore/OSD | mặc định + thông số OSD của prod | giống prod, **không đổi** |
+| Cấu hình RGW | `rgw_lc_max_worker` 6, `rgw_lc_max_wp_worker` 64, shard index 257, ... | giống prod |
+
+- **Chỉ replica 3**, không đo EC.
+- **Đường vào (người dùng chốt):**
+
+  | Hệ | Đường đi của request | TLS kết thúc ở |
+  | --- | --- | --- |
+  | RGW | client → `https://rgwN:443` (3 RGW, không HAProxy) | từng RGW (beast `ssl_port=443`) |
+  | Gateway | client → `https://haproxy:443` → `http://packgwN:8080` (3 gateway) | HAProxy |
+
+  - Client chia đều kết nối cho 3 địa chỉ RGW (xoay vòng theo kết nối), vì không có bộ cân bằng tải phía trước.
+  - Cả hai hệ dùng cùng một CA nội bộ, cùng loại khoá và cùng cấu hình TLS (TLS 1.3, giữ kết nối keep-alive), để chi phí TLS so được với nhau.
+  - Cổng 443 chỉ mở trong mạng Docker của cụm thử, không publish ra máy host (cổng 80/443 của host đang có dịch vụ khác dùng).
+  - Hệ quả cần nhớ khi đọc kết quả: gateway có thêm một chặng HAProxy, RGW thì tự gánh CPU của TLS. Cả hai đều được tính vào latency đo ở client, đúng như triển khai thật.
+  - Các lần đo trước dùng HTTP thường, 3 gateway so với 1 RGW, nên số cũ không so trực tiếp được.
+- Gateway dùng cấu hình khuyến nghị hiện tại: `lanes: 4`, `batch_bytes: 4 MiB`, `max_blob_mib: 16`, `window: hour` hoặc `day` (ghi rõ ở từng lần chạy).
+- Giới hạn đã biết: HDD giả lập ghi lớn chậm hơn đĩa prod khoảng 3 lần (`osd bench` 54 so với 165 MiB/s). Kết quả ghi là cận dưới; so sánh tương đối gateway/RGW vẫn dùng được.
+- Tắt scrub trong lúc đo. Giữa các nhóm: xoá dữ liệu, thu hồi đĩa, chờ cụm `HEALTH_OK` (trừ hai cảnh báo có sẵn).
+
+## 4. Kịch bản
+
+Mỗi kịch bản chạy cho cả **gateway** và **RGW**, với từng tải W2, W5, W30, WMIX.
+
+### 4.1 Latency PUT
+
+| ID | Kịch bản | Tải | Thời lượng, số lần | Số đo |
+| --- | --- | --- | --- | --- |
+| P1 | PUT vòng kín, tải thấp | 64 kết nối | 60 s × 3 lần | object/s, MB/s, p50, p95, p99, max, lỗi, 503 |
+| P2 | PUT vòng kín, tải cao | 256 kết nối | 60 s × 3 lần | như trên |
+| P3 | PUT nhịp cố định 50% | 50% công suất tối đa của **hệ chậm hơn** | 10 phút × 1 lần | p50/p99 từng phút, có theo kịp nhịp không |
+| P4 | PUT nhịp cố định 80% | 80% công suất tối đa của **hệ chậm hơn** | 10 phút × 1 lần | như trên |
+
+P3 và P4 dùng **cùng một nhịp** cho hai hệ, để so latency ở cùng mức tải. Đây là phép so sánh chính cho tiêu chí PUT, vì camera thật gửi theo nhịp cố định chứ không gửi dồn.
+
+### 4.2 Latency GET
+
+| ID | Kịch bản | Tải | Thời lượng, số lần | Số đo |
+| --- | --- | --- | --- | --- |
+| G1 | GET nguội (xem lại video cũ) | nạp dữ liệu, xả cache OSD, đọc ngẫu nhiên với 32 kết nối | 60 s × 3 lần | object/s, p50, p99 |
+| G2 | Trộn 90% PUT / 10% GET | nhịp cố định 80% (như P4), GET đọc object cũ | 10 phút × 1 lần | p50/p99 riêng cho PUT và GET |
+
+G2 theo tỉ lệ traffic người dùng đã nêu (90% ghi, 10% đọc).
+
+### 4.3 LC (xoá khi hết hạn)
+
+| ID | Kịch bản | Tải | Số đo |
+| --- | --- | --- | --- |
+| L1 | Xoá một ngày dữ liệu, cụm rảnh | nạp cùng một lượng byte cho hai hệ (đề xuất: 20 GiB mỗi tải), rồi cho hết hạn | thời gian từ lúc bắt đầu tới lúc xoá xong; thời gian tới lúc **đĩa được trả lại** (gateway: xoá blob; RGW: LC + GC) |
+| L2 | Xoá trong lúc đang ghi | như L1, đồng thời chạy PUT nhịp cố định 80% | thời gian xoá; p99 PUT so với khi không xoá |
+| L3 | Độ trễ xoá | gateway `window: hour` và `window: day`; RGW theo lịch LC của prod (14:00–23:59) | dữ liệu sống quá hạn tối đa bao lâu |
+
+RGW: đặt lifecycle expiration cho bucket rồi kích bằng `radosgw-admin lc process`, GC chạy với thông số của prod. Gateway: job hết hạn của nó.
+
+### 4.4 Mức sử dụng HDD và SSD
+
+Lấy mẫu mỗi 5 s trong **mọi** lần chạy ở trên (không chạy riêng):
+
+| Số đo | Nguồn | Dùng để |
+| --- | --- | --- |
+| % bận, IOPS, MiB/s, độ dài hàng đợi của từng HDD và SSD | `iostat -x` trên thiết bị giả lập | biết đĩa đã bị dùng hết chưa |
+| Số lần ghi và số byte ghi của từng OSD | bộ đếm `ceph osd perf` / perf dump | tính số lần ghi HDD mỗi object và hệ số byte ghi / byte dữ liệu |
+| commit latency, apply latency của OSD | `ceph osd perf` | so tải lên pool data |
+| CPU và RAM của gateway, RGW, HAProxy | `docker stats` | loại trừ nghẽn ở phần mềm, thấy chi phí TLS |
+
+## 5. Tiêu chí đạt
+
+C1 và cách hiểu C4 do người dùng chốt; các ngưỡng còn lại là **đề xuất**.
+
+| # | Tiêu chí của người dùng | Cách đo | Ngưỡng |
+| --- | --- | --- | --- |
+| C1 | PUT của gateway vượt trội RGW (**người dùng chốt**) | P1, P2 cho tải tối đa; P3, P4 (cùng nhịp) và P1, P2 cho p99 | **object/s tối đa cao hơn RGW** và **p99 thấp hơn RGW ít nhất 50%**, ở **cả bốn tải**; 0 lỗi, 0 lần 503 |
+| C2 | GET không tệ hơn RGW | G1, G2 | p99 không cao hơn RGW |
+| C3 | LC chạy nhanh hơn | L1, L2 | thời gian tới lúc đĩa được trả lại ngắn hơn RGW **ít nhất 5 lần**; p99 PUT trong lúc xoá tăng không quá 20% |
+| C4 | Dùng hết hiệu năng HDD, **có chừa phần cho LC** (người dùng chốt) | L2 (PUT nhịp 80% + LC cùng lúc), P2, P4 | xem dưới bảng |
+| C5 | Dùng hết hiệu năng SSD | P2, L1 | SSD không phải nút thắt (bận < 70%) trong khi HDD đã bão hoà; ghi index không làm tăng p99 PUT |
+
+Chênh lệch dưới 15% giữa hai hệ coi là **ngang nhau** (sai số giữa các lần đo trước là 10–25%).
+
+Phần cứng là cố định (yêu cầu 5): nếu một tiêu chí không đạt thì cách xử lý là sửa gateway hoặc cấu hình của nó, không phải thêm đĩa.
+
+Về C4 (người dùng chốt: phải chừa hiệu năng đĩa cho LC, không dành hết cho PUT):
+
+- **Công suất ghi dùng được** của một hệ = nhịp PUT cao nhất mà hệ giữ được **trong lúc LC đang chạy**, không phải nhịp cao nhất khi cụm chỉ có PUT.
+- Ở nhịp PUT 80% (P4), HDD còn dư **ít nhất 20%** thời gian rảnh (đề xuất) để LC dùng.
+- Khi PUT 80% và LC chạy cùng lúc (L2): HDD bận ≥ 90% (không bỏ phí), PUT vẫn theo kịp nhịp, p99 PUT tăng không quá 20% so với P4, và LC vẫn xong trong ngưỡng của C3.
+- Ở tải tối đa (P2): đĩa là thứ giới hạn chứ không phải gateway hay HAProxy (CPU chưa chạm trần), và số lần ghi HDD mỗi object cùng hệ số byte ghi **thấp hơn RGW**.
+
+## 6. Hiện trạng so với tiêu chí (số đo ngày 2026-12-16, kích thước cũ, 3 gateway so với 1 RGW)
+
+| Tiêu chí | Hiện trạng | Đánh giá |
+| --- | --- | --- |
+| C1, clip 2 s | 64 kết nối: p99 570 so với 478 ms (gateway **chậm hơn**). 256 kết nối: 1,6 so với 3,9 s | chưa đạt ở tải thấp |
+| C1, clip 5 s | 64 kết nối: p99 943 so với 1.160 ms. 256 kết nối: 4,3 so với 7,9 s | đạt ở tải cao, chưa "vượt trội" ở tải thấp |
+| C1, clip 30 s | p99 7,4 so với 12,3 s, nhưng p50 3,1 so với 1,4 s (gateway **chậm hơn**) | chưa đạt về p50 |
+| C2 | GET nguội p99 thấp hơn RGW 21–29% ở cả ba cỡ | đạt |
+| C3 | 50.000 × 100 KB: 0,97 s so với 632 s | đạt |
+| C4 | Tải cao: 2,4 so với 4,3 lần ghi HDD mỗi clip 2 s. Tải vừa (50%): 12,1 so với 6,7 với clip 5 s (gateway **tệ hơn**) | chưa đạt ở tải vừa |
+| C5 | chưa đo mức bận của SSD | chưa biết |
+| WMIX | chưa đo | chưa biết |
+
+Kết luận: với code hiện tại, plan này **nhiều khả năng không đạt C1 và C4**. Vì mục tiêu là tối ưu trên phần cứng hiện có, các tối ưu ở mục 7 là một phần của công việc: làm xong rồi mới chạy plan để nghiệm thu.
+
+## 7. Việc cần làm trước khi chạy (đề xuất)
+
+1. Dồn ghi vào ít làn thay vì trải đều (để gom lô được ở tải vừa).
+2. Căn mỗi lô theo 4 KiB trên pool replica 3 (tránh ghi lại block dở qua WAL).
+3. Gom ghi index theo lô.
+4. Đường ghi riêng cho clip 30 s để hạ p50.
+5. Thêm 2 RGW vào cụm thử (tổng 3), bật TLS trên cổng 443 cho cả ba, không đặt sau HAProxy.
+6. Bật TLS trên cổng 443 của HAProxy trước gateway; tạo CA nội bộ và chứng chỉ cho `haproxy` và `rgw1..3`.
+7. Công cụ đo (`tools/s3bench`): thêm HTTPS với CA tuỳ chọn, và nhận nhiều endpoint để chia đều kết nối cho 3 RGW.
+8. Thêm tải trộn nhiều bucket và lấy mẫu `iostat` vào script đo.
+9. Tối ưu HAProxy cho gateway (`maxconn`, keep-alive tới backend, số luồng) để chặng TLS không thành nút thắt.
+
+## 8. Thứ tự chạy và thời gian ước tính
+
+Trình tự tổng: (a) chuẩn bị môi trường TLS và công cụ đo (mục 7, việc 5–8); (b) **lượt lấy mốc**: P3, P4 cho bốn tải, hai hệ, code hiện tại; (c) tối ưu gateway (mục 7, việc 1–4 và 9); (d) chạy đủ plan dưới đây để nghiệm thu.
+
+| Bước | Nội dung | Ước tính |
+| --- | --- | --- |
+| 1 | P1, P2 cho bốn tải, hai hệ | ~2 giờ |
+| 2 | P3, P4 | ~3,5 giờ |
+| 3 | G1, G2 | ~3 giờ |
+| 4 | L1, L2, L3 | ~3 giờ |
+| 5 | Tổng hợp, viết báo cáo | ~0,5 giờ |
+
+Tổng khoảng 12 giờ, chạy tuần tự để không làm đơ máy dev. Có thể rút còn khoảng 7 giờ nếu bỏ P1 và chỉ lặp 2 lần.
+
+## 9. Các điểm đã chốt
+
+Đã chốt ngày 2026-12-16:
+
+1. Tỉ lệ trộn của WMIX: người dùng giao cho người lập plan chọn → 15 : 6 : 1 theo số object (mục 2).
+2. Ngưỡng "vượt trội" cho PUT: **object/s cao hơn và p99 thấp hơn ít nhất 50%**.
+3. "Dùng hết hiệu năng HDD và SSD": **C4 phải chừa phần cho LC** (mục 5).
+4. Chạy lượt lấy mốc (P3, P4) với code hiện tại trên đường vào TLS mới trước khi tối ưu: **có**.
+
+Còn là đề xuất, chưa được người dùng xác nhận: mức chừa 20% cho LC, ngưỡng 5 lần của C3, ngưỡng 70% của C5.
+
+## 10. Ngoài phạm vi
+
+- EC, và việc đổi thông số BlueStore/OSD.
+- Đo trên cụm production (cần pool riêng và quyền truy cập; xem `docs/REPORT-prodlike.md` mục 10).
+- Hỗ trợ API lifecycle policy của S3 trên gateway.
