@@ -167,7 +167,10 @@ func TestExpiry(t *testing.T) {
 	e := setup(t)
 	b := bucket(t, "pack.data.ec42", "hour", 1)
 	ctx := context.Background()
-	d0 := time.Now().UTC().Add(-72 * time.Hour).Truncate(time.Hour) // ghi "3 ngay truoc"
+	// Ghi "4 ngay truoc", 03:00-05:00 UTC: ca ba cua so gio nam trong mot ngay UTC. Muc ngay cua job xoa khi
+	// D + 48 gio <= bay gio - luu - dem (key ngay lech <= 1 ngay), nen moc co dinh -72 gio tinh tu gio hien tai
+	// bat qua nua dem UTC (22:00-01:00 UTC) va test hong theo gio chay chu khong theo code.
+	d0 := time.Now().UTC().Truncate(24 * time.Hour).Add(-4*24*time.Hour + 3*time.Hour)
 	clock := d0
 	st := e.store("gwX", func() time.Time { return clock })
 	var keys []string
