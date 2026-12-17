@@ -892,3 +892,80 @@ RGW cùng nhịp (mục 12.4, lượt mốc; W2 còn có lần cùng thời đi�
 - Mỗi ô một lần, 3 phút; fio một lần mỗi nền; `ceph osd perf` là giá trị trung bình trong cửa sổ của số làm tròn nguyên ms mà Ceph báo. Tách chặng là trung bình, không phải phân vị; "append" là trung bình mỗi lần append, không trọng số theo số object.
 - Chưa thử: tăng `lanes` (suy diễn ở 13.1 dự đoán chặng chờ hàng đợi giảm nhưng IO HDD/object tăng), `pack_spill_bytes` khác mặc định, đo trên SSD không bị fsync máy chủ làm chậm. Không đổi BlueStore, OSD hay nền giả lập trong lượt này.
 - Kết luận cho plan: vòng 1 giảm IO HDD/object (hướng đúng cho C4) nhưng **không thu hẹp khoảng cách p50/p99 với RGW ở nhịp cố định (C1)**; chặng chờ hàng đợi (lane tuần tự) là phần có thể tối ưu, chặng index phần lớn do SSD giả lập.
+
+## 14. Vòng 2: SSD giả lập trên RAM, đọc dedupe song song, ma trận lane (2026-12-17)
+
+**Nền đã đổi, số mục 12 và 13 không so trực tiếp được với mục này.** 3 OSD "ssd" (osd.6-8) nay là file `nvmeN.img` 5 GiB trên tmpfs `/var/lib/go-rgw-disks-ram` (`NVME_BACKING=ram`, commit `e5f47c2`; tmpfs chiếm tới 15 GB RAM). HDD giả lập giữ nguyên (loop + dm-delay 9 ms + iocost, trên ext4 của `/dev/vda1`). **Cụm dev phải dựng lại nếu máy khởi động lại** (tmpfs mất dữ liệu; dùng `dev/cluster/replace-ssd-osd.sh` và `disks.sh`). Gateway nay có thêm: đọc dedupe song song với append, metric index get/set (merge `opt-round2`, `4f5b925`).
+Đã chạy trên máy dùng chung: **từ ~07:44 có tiến trình của dự án khác trên máy chạy `go test -tags integration -race ...` và docker (không phải của tôi, không dừng)**, load trung bình 20–50 trên 32 lõi, `w_await` HDD ở các ô `cal` sau đó 27–92 ms (so với 15–25 ms ở nhịp cố định). Hệ quả ở 14.4.
+
+### 14.1 Nền SSD, test
+
+| | Trước (ext4 trên `/dev/vda1`, mục 13.1) | Sau (tmpfs) |
+| --- | --- | --- |
+| fio 4 KiB qd1 `--fsync=1` trên thiết bị loop kiểu SSD | 152 ghi/s, clat p50 1,73 / p99 7,96 ms | 12.490 ghi/s, p50 0,04 / p99 0,08 ms |
+| fio `--sync=1` (loop SSD) | 150,6 ghi/s | 10.183 ghi/s |
+| fio file trên nền chung | 121 / 162 ghi/s | 443.865 / 576.290 ghi/s |
+| fio HDD giả lập (`fsync=1`) | 38,2 ghi/s, p50 11,1 ms | 53,7 ghi/s, p50 9,2 ms |
+| `ceph osd perf` commit SSD (osd.6-8) khi có tải | 47–59 ms | 0–2 ms |
+| iostat SSD `%util` / `w_await` | 86–97 % / 6,7–9 ms | 1,4–5 % / 0,1 ms |
+
+(`bench/results/r2-fio-ram.txt`, `r1-fio-base.txt`; fio trên file thử và thiết bị loop dựng mới, không ghi lên thiết bị OSD.) Chặng index nay chỉ còn: get 0,9 ms, set 2,6–3,7 ms (W2) so với 55–74 ms trước đây. Sau khi chạy xong, RAM còn khả dụng ~15–17 GB.
+Test sau merge vòng 2, chạy một mình (không có benchmark): `go vet ./...` và `go vet -tags integration ./...` sạch; `go test -count=1 -race ./...` đạt cả 7 gói có test (auth, blob, config, index, keyparse, packstore, s3api); `go test -tags integration -count=1 ./...` đạt (auth, blob, config, index, keyparse, packstore 8,0 s, radosx 3,3 s, s3api). `TestExpiry` (commit `986f978`): mốc "ghi" cũ là `now-72h` cắt theo giờ, nên khi chạy lúc 22:00–01:00 UTC ba cửa sổ giờ rơi vào hai ngày UTC khác nhau, job xóa mức ngày (D+48h) bỏ sót; nay mốc cố định là 4 ngày trước, 03:00–05:00 UTC. Lỗi nằm ở test, không phải code.
+
+### 14.2 Mốc mới: gateway G0 so với RGW (nhịp cố định 3 phút, 1 lần mỗi ô; mỗi lượt `r2-base`, bảng đầy đủ ở `r2-summary.txt`)
+
+G0 = `pack`, `pack_spill_bytes` mặc định (= `batch_bytes`), `lanes: 4`, `replica_align: 4096`, `dedupe: check`. Nhịp theo công suất RGW đo mới (vòng kín 256 kết nối, 60 s, 2 lần): W2 184 / 181, W5 92,5 / 92,4, W30 16,3 / 16,3, WMIX 115,6 / 121,9 object/s (p50 350 / 529 / 9.607 / 617 ms). Nhịp 50%/80%: W2 91,97 / 147,16; W5 46,23 / 73,97; W30 80% 13,05; WMIX 80% 97,52 object/s. Mọi ô 0 lỗi, 0 lần 503, đạt đúng nhịp. Chặng: chờ hàng đợi / append (mỗi lần).
+
+| Ô | Hệ | p50 / p99 ms | object / append | chờ / append ms | HDD ghi IO / object | HDD %util | SSD %util | xung đột index |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| W2 50% | G0 | 286 / 384 | 4,95 | 114 / 159 | 4,43 | 67 | 1,7 | 393 |
+| W2 50% | RGW | 164 / 232 | | | 7,21 | 94 | 5,0 | |
+| W2 80% | G0 | 322 / 467 | 7,04 | 130 / 180 | 3,31 | 74 | 2,0 | 1.204 |
+| W2 80% | RGW | 191 / 295 | | | 5,26 | 97 | 7,0 | |
+| W5 50% | G0 | 300 / 410 | 2,64 | 115 / 168 | 9,33 | 68 | 1,4 | 111 |
+| W5 50% | RGW | 172 / 241 | | | 13,42 | 90 | 2,7 | |
+| W5 80% | G0 | 365 / 584 | 2,66 | 142 / 201 | 7,94 | 84 | 1,8 | 317 |
+| W5 80% | RGW | 205 / 407 | | | 9,98 | 95 | 3,9 | |
+| W30 80% | G0 | 414 / 1.100 | 1,00 | 138 / 270 | 36,68 | 66 | 0,8 | 12 |
+| W30 80% | RGW | 231 / 392 | | | 36,55 | 66 | 0,8 | |
+| WMIX 80% | G0 | 369 / 1.033 | 3,16 | 144 / 243 | 6,27 | 87 | 2,4 | 326 |
+| WMIX 80% | RGW | 244 / 1.099 | | | 7,86 | 95 | 4,9 | |
+
+`ceph osd perf` commit: HDD 126–186 ms (G0) và 133–175 ms (RGW), SSD 0–1 ms. Đo được: ở mọi nhịp RGW vẫn nhanh hơn G0 về p50 (−40% đến −45% ở W2/W5, tức 110–160 ms), và khoảng chênh đúng bằng chặng chờ hàng đợi (114–144 ms); G0 ghi HDD ít hơn 20–40% mỗi object ở W2/W5 và dùng HDD ít bận hơn (67–84% so với 90–97%). Với SSD nhanh, chặng index không còn đáng kể, nên **khoảng cách còn lại là chặng chờ hàng đợi + append HDD, không phải index**. W30 hai hệ ngang về IO HDD (36,6 mỗi object, 1 object/lô); gateway chậm hơn ~180 ms p50.
+Công suất tối đa (`cal`, 256 kết nối, 60 s, 2 lần, G0 đo lúc máy còn yên, 07:02–07:33): W2 181 / 198, W5 74,8 / 82,7, W30 18,2 / 19,8, WMIX 103,3 / 105,6 object/s; so với RGW 184 / 181, 92,5 / 92,4, 16,3 / 16,3, 115,6 / 121,9: G0 ngang RGW ở W2, thấp hơn 10–20% ở W5 và WMIX, cao hơn 12–20% ở W30. Ở vòng kín p50 gateway 1,2–13 s (RGW 0,35–9,6 s), `w_await` HDD 31–55 ms.
+
+### 14.3 Ma trận lane (gateway, W2 và W5, nhịp 50% và 80%, 3 phút/ô, 1 lần mỗi ô)
+
+G0 `pack`/spill mặc định/4 lane. G1 `pack`/`pack_spill_bytes: 1`/4. G2 như G1, 8 lane. G3 như G1, 16 lane. G4 `pack`/262144/8. Thứ tự ô xen kẽ. Bảng: p50 / p99 ms; object/append; chờ hàng đợi ms; HDD ghi IO/object; HDD %util. RGW cùng nhịp (14.2): 164/232, 191/295, 172/241, 205/407.
+
+| Ô | G0 | G1 | G2 | G3 | G4 |
+| --- | --- | --- | --- | --- | --- |
+| W2 50% | 290 / 385; 5,0; 115; 4,4; 69 | 285 / 390; 1,25; 106; 6,5; 93 | 164 / 235; 1,0; 2; 7,2; 94 | **162 / 237**; 1,0; 2; 7,2; 94 | 290 / 807; 1,04; 110; 6,9; 94 |
+| W2 80% | 326 / 477; 6,8; 132; 3,3; 76 | 321 / 438; 2,2; 128; 4,3; 93 | 322 / 457; 1,13; 121; 5,0; 95 | **202 / 364**; 1,0; 4; 5,1; 97 | 334 / 1.153; 1,2; 138; 4,7; 95 |
+| W5 50% | 327 / 967 (lần 2; lần 1 300 / 3.938, lần cuối mốc 300 / 410); 2,8; 141; 8,8; 70 | 200 / 610; 1,0; 25; 12,3; 92 | 180 / 255; 1,0; 2,5; 13,1; 90 | 192 / 405; 1,0; 2,5; 12,6; 91 | **176 / 243**; 1,0; 2,5; 13,3; 90 |
+| W5 80% | 486 / 2.917 (lần 2; lần 1 453 / 2.835; lần mốc 365 / 584); 3,2; 284; 7,1; 86 | 349 / 492; 1,2; 130; 9,5; 94 | 237 / 739; 1,0; 17; 9,3; 95 | **228 / 560**; 1,0; 2,6; 9,5; 95 | 234 / 554 (lần 2: 236 / 847); 1,0; 10; 9,4; 96 |
+
+Mọi ô 0 lỗi, 0 lần 503, SSD `%util` ≤ 5, `ceph osd perf` SSD 0–1 ms, HDD commit 126–194 ms. Số xung đột index (`packgw_blob_index_conflicts_total`): 52–59 (W5 50% G2–G4) đến 1.238 (W2 80%), theo số object/s chứ không theo lane; `r2-summary.txt` có từng ô.
+Đo được: (1) với `pack_spill_bytes: 1` và 8–16 lane, **hàng đợi gần như biến mất** (2–4 ms so với 115–140 ms) và p50 W2 50% về ngang RGW (162–164 so với 164), W5 50% 176–192 so với 172; p99 W2 50% 235–237 so với 232. (2) Cái giá là mỗi lô còn 1,0 object, nên **ghi HDD mỗi object trở lại mức RGW** (7,2 / 5,1 / 12,6–13,3 / 9,4–9,5 so với RGW 7,2 / 5,3 / 13,4 / 10,0), mất phần lợi 20–40% của G0. (3) Ở 80% cả G3 lẫn G4 còn chậm hơn RGW 11–13% p50 ở W5 (228–234 so với 205) và p99 +38% (554–560 so với 407); W2 80% chỉ G3 (16 lane) kéo p50 xuống 202 (RGW 191), G2 (8 lane) không (322). (4) G1 (4 lane) và G4 (`spill` 262144) hầu như không khác G0 ở W2, vì với 256 KB mỗi object ngưỡng 256 KB không bao giờ kích hoạt nhường lane; G4 còn tệ về p99 (807–1.153). (5) **G0 ở W5 80% không lặp lại mốc**: hai lần chạy lại cho p99 2,8–2,9 s, chờ hàng đợi 284–292 ms, trong khi lượt mốc cho 584 ms / 142 ms; chưa rõ nguyên nhân (cùng cấu hình, cùng nhịp; suy đoán: trạng thái cụm sau nhiều lượt xóa dữ liệu, chưa kiểm). Ô G0 W5 50% lần 1 có p99 3,9 s ở một phút (4,5 s) do trùng một lượt `go test` của chính dự án này, nên chạy lại (`r2-G0b`, p99 967 ms; còn cao hơn mốc 410 ms).
+Hai cấu hình tốt nhất về p50/p99 ở nhịp cố định: **G3 (16 lane, tổng hạng p50 784 ms, p99 1.566 ms qua bốn ô) và G2 (8 lane, 903 / 1.686)**; G4 1.034 / 2.757.
+
+### 14.4 `cal` (vòng kín 256 kết nối, 60 s, 2 lần) — không đủ tin cậy để so cấu hình
+
+object/s (lần 1 / lần 2). G0 và RGW đo lúc máy yên (xem 14.2). G3, G2: lượt đầu (`r2-cal-G3`, `r2-cal-G2`) trùng giờ với tiến trình ngoài từ 07:44; đã đo lại ô nghi nhiễu (`r2-calx-G3`: W5, W30, WMIX; `r2-calx-G2`: W2, W5), nhưng **load ngoài vẫn còn**:
+
+| Tải | RGW | G0 | G3 lượt đầu | G3 đo lại | G2 lượt đầu | G2 đo lại |
+| --- | --- | --- | --- | --- | --- | --- |
+| W2 | 184 / 181 | 181 / 198 | 182 / 226 | | 268 / 284 | 88 / 143 |
+| W5 | 92,5 / 92,4 | 74,8 / 82,7 | 90 / 93 | 116 / 104 | 102 / 104 | 91 / 79 |
+| W30 | 16,3 / 16,3 | 18,2 / 19,8 | 19,9 / 25,3 | 16,9 / 12,7 | 26,1 / 25,4 | |
+| WMIX | 115,6 / 121,9 | 103,3 / 105,6 | 135 / 141 | 39,6 / 93,7 | 132 / 128 | |
+
+Cùng cấu hình, cùng tải, hai lượt cho chênh tới 3× (G2 W2: 268–284 so với 88–143; G3 WMIX 135–141 so với 40–94), `w_await` HDD 27–92 ms. Không rút ra được xếp hạng `cal` giữa G0/G2/G3; chỉ nói được là **khi máy yên, G0 ≈ RGW (W2), thấp hơn ở W5/WMIX, cao hơn ở W30**. Không có lỗi hay 503 ở ô nào. Cần đo lại `cal` G2/G3 trên máy không có tải khác (suy đoán: 8–16 lane tăng công suất tối đa ở W2/W5 vì hàng đợi ngắn hơn, số lượt đầu gợi ý +25–45% nhưng chưa xác nhận).
+
+### 14.5 Giới hạn, cấu hình để lại
+
+- Nhịp cố định: 1 lần mỗi ô (trừ G0 W5 và G4 W5 80% có 2 lần); sai số giữa hai lần ~5–10% ở p50, hơn ở p99. Ô dùng lại từ agent trước: `r2-base` (mốc, 04:2x), `r2-G0..G4` (trừ các ô chạy lại), `r2-cal-G0`. Ô chạy lại vì nghi nhiễu hoặc thiếu: G0 W5 50/80% (`r2-G0b`), G4 W5 80% (`r2-G4b`), G1 W5 80%, G2 W5 80%, cal G3/G2 (`r2-calx-*`).
+- `cal` không tin cậy từ 07:44 vì máy dùng chung (14.4). Nhịp cố định ở lưới lane xong trước đó (06:30–07:01), nên sạch hơn; chưa có tiến trình ngoài nào được ghi lại cho khoảng đó.
+- Không đo W30/WMIX cho lưới lane (đúng phạm vi yêu cầu), và 16 lane chưa kiểm ở W30 sạch: lượt cal G3 W30 cho p99 33–45 s và độ trễ index 19–78 ms (chưa rõ do lane hay do load ngoài).
+- Gateway để lại ở **G3** (`pack`, `pack_spill_bytes: 1`, `lanes: 16`, `replica_align: 4096`, `dedupe: check`) trong `deploy/dev/packgw.yaml`: tốt nhất ở nhịp cố định, nhưng đánh đổi IO HDD/object về mức RGW; nếu mục tiêu là ít ghi HDD thì G0.
+- Số thô: `bench/results/r2-*.jsonl`, `r2-summary.txt`, `r2-raw.tar.gz` (mẫu 5 s); điều khiển `bench/run-r2.sh` (`rgwcal`, `base`, `lanes`, `cells`, `cal`, `calx`), bảng `bench/r2-summary.py`.

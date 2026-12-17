@@ -1,0 +1,1 @@
+{"tag": "sus-gw-W5-80", "instances": 3, "requests": {"put:200": 13315}, "rados_ops": {"alignment:ok": 3, "append:ok": 13214, "omap_get:error": 1013, "omap_get:ok": 12560, "omap_set:ok": 3877, "omap_set_if:error": 258, "omap_set_if:ok": 13315, "stat:error": 485}, "put_503": 0, "hwm_mib": []}
