@@ -394,23 +394,27 @@ type Manager struct {
 	// BucketMaxBlob ghi de Params.MaxBlob cho tung bucket (0 hoac khong co: dung Params.MaxBlob).
 	BucketMaxBlob map[string]uint64
 
-	mu       sync.Mutex
-	closed   bool
-	quit     chan struct{}
-	wg       sync.WaitGroup
-	writers  map[string]*writer
-	nextSeq  map[string]uint32 // giu seq ke tiep sau khi writer dung, de khong ghi lai blob cu
-	gate     *gate
-	fmu      sync.Mutex
-	flushers map[*flusher]struct{}
-	flushWG  sync.WaitGroup
-	rr       atomic.Uint64
-	load     sync.Map // bucket -> []laneLoad: tai dang cho tren tung lan
-	stats    Stats
+	mu        sync.Mutex
+	closed    bool
+	quit      chan struct{}
+	wg        sync.WaitGroup
+	writers   map[string]*writer
+	nextSeq   map[string]uint32 // giu seq ke tiep sau khi writer dung, de khong ghi lai blob cu
+	statsOnce sync.Once
+	gate      *gate
+	fmu       sync.Mutex
+	flushers  map[*flusher]struct{}
+	flushWG   sync.WaitGroup
+	rr        atomic.Uint64
+	load      sync.Map // bucket -> []laneLoad: tai dang cho tren tung lan
+	stats     Stats
 }
 
 // Stats tra cac bo dem cua duong ghi.
-func (m *Manager) Stats() *Stats { return &m.stats }
+func (m *Manager) Stats() *Stats {
+	m.statsOnce.Do(func() { m.stats.oldest = m.PendingAge }) // de gauge tuoi du lieu cho flush doc duoc tu Stats.Register
+	return &m.stats
+}
 
 // laneLoad: tai dang cho cua mot lan (da goi Write nhung lo chua append xong).
 type laneLoad struct {

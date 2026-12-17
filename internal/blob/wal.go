@@ -312,6 +312,7 @@ type flusher struct {
 	flushed    uint64 // = kich thuoc blob HDD (khi khong co loi dang cho)
 	sealed     bool
 	finished   bool
+	dropped    bool // flusher da bo (mat khoa / abort): lo giao them thi tra ngan sach ngay
 
 	wake  chan struct{}
 	abort chan struct{}
@@ -340,6 +341,13 @@ func (m *Manager) newFlusher(ctx context.Context, blobOid string, t *ssdTarget) 
 // add giao mot lo da commit WAL cho flusher (flusher so huu buf tu day).
 func (f *flusher) add(buf []byte, class int, off uint64, reserved int64) {
 	f.mu.Lock()
+	if f.dropped {
+		f.mu.Unlock()
+		// Du lieu da o trong WAL (da ack); nguoi khoi phuc xu ly.
+		putBuf(buf, class)
+		f.m.gate.release(reserved)
+		return
+	}
 	f.chunks = append(f.chunks, chunk{buf: buf, class: class, off: off, reserved: reserved, at: time.Now()})
 	f.pending += len(buf)
 	f.mu.Unlock()
@@ -462,8 +470,13 @@ func (f *flusher) flushWrite(take []chunk, total int) bool {
 		data = assembled
 	}
 	if take[0].off != f.flushed {
-		// Khong the xay ra: lo duoc giao theo thu tu va lien tuc (loi lap trinh).
-		panic(fmt.Sprintf("blob: flush %s lech offset: lo %d, moc %d", f.blobOid, take[0].off, f.flushed))
+		// Khong the xay ra: lo duoc giao theo thu tu va lien tuc (loi lap trinh). Khong ghi lech cho:
+		// bo flusher nay, du lieu van o WAL cho nguoi khoi phuc.
+		f.m.stats.FlushErrors.Add(1)
+		if assembled != nil {
+			putBuf(assembled, aclass)
+		}
+		return false
 	}
 	p := f.m.Params.WAL
 	backoff := p.RetryMin
@@ -535,6 +548,7 @@ func (f *flusher) finish() {
 // dropAll bo du lieu con trong bo nho (da o trong WAL, nguoi khoi phuc se ghi) va tra ngan sach.
 func (f *flusher) dropAll(taken []chunk) {
 	f.mu.Lock()
+	f.dropped = true
 	rest := f.chunks
 	f.chunks, f.pending = nil, 0
 	f.inflightAt = time.Time{}

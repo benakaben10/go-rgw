@@ -69,6 +69,7 @@ func run(cfgPath string, log *slog.Logger) error {
 	}
 
 	buckets := config.NewBuckets(cfg.Buckets)
+	buckets.SetSSDPrereq(cfg.SSDPrereq())
 	stop := make(chan struct{})
 	instance := blob.SanitizeInstance(cfg.InstanceID)
 	fail := failpoint(log)
@@ -91,6 +92,8 @@ func run(cfgPath string, log *slog.Logger) error {
 		st.Blobs = &blob.Manager{Instance: instance, Seqs: st, Hook: fail, Params: blob.Params{
 			BatchWait: cfg.Blob.BatchWait, BatchBytes: cfg.Blob.BatchBytes, MaxBlob: cfg.Blob.MaxBlob, Lanes: cfg.Blob.Lanes,
 			LanePolicy: cfg.Blob.LanePolicy, PackSpillBytes: cfg.Blob.PackSpillBytes, ReplicaAlign: cfg.Blob.ReplicaAlign,
+			WAL: blob.WALParams{FlushBytes: cfg.WAL.FlushBytes, FlushInterval: cfg.WAL.FlushInterval, MaxPending: cfg.WAL.MaxPendingBytes,
+				PendingWait: cfg.WAL.PendingWait, LockTTL: cfg.WAL.LockTTL, CloseTimeout: 25 * time.Second},
 		}}
 		st.Blobs.Stats().Register(reg)
 		st.Blobs.BucketMaxBlob = map[string]uint64{}
@@ -100,13 +103,36 @@ func run(cfgPath string, log *slog.Logger) error {
 			}
 		}
 		backend = st
+		var walPool *radosx.Pool
+		if cfg.WAL.Pool != "" {
+			walPool, err = conn.OpenPool(cfg.WAL.Pool, 1)
+			if err != nil {
+				return fmt.Errorf("mo pool WAL %s: %w", cfg.WAL.Pool, err)
+			}
+			st.WAL = walPool
+		}
 		defer st.Blobs.Close() // chay truoc conn.Close (defer theo thu tu nguoc)
+		if walPool != nil {
+			rctx, rcancel := context.WithCancel(context.Background())
+			recDone := make(chan struct{})
+			rec := &packstore.Recoverer{WAL: walPool, Buckets: buckets, Instance: instance, Interval: cfg.WAL.RecoverInterval,
+				LockTTL: cfg.WAL.LockTTL, Stats: st.Blobs.Stats(), Log: log.With("job", "wal-recover"),
+				Pool: func(ctx context.Context, name string) (blob.BlobStore, error) {
+					p, _, err := data.Get(ctx, name)
+					return p, err
+				}}
+			go func() { defer close(recDone); rec.Run(rctx) }()
+			defer func() { rcancel(); <-recDone }() // dung truoc Blobs.Close
+		}
 		if cfg.Expiry.Enabled {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go func() { <-stop; cancel() }()
 			job := &expiry.Job{Index: idx, Data: data, Buckets: buckets, Instance: instance, Log: log.With("job", "expiry"),
 				Interval: cfg.Expiry.Interval, LockTTL: cfg.Expiry.LockTTL, DeleteConcurrency: cfg.Expiry.DeleteConcurrency, Fail: fail}
+			if walPool != nil {
+				job.WAL = walPool
+			}
 			go job.Run(ctx)
 		}
 	default:

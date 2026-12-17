@@ -24,8 +24,10 @@ const lockName = "packgw.expiry"
 
 // Job chay trong moi instance; chi instance giu duoc lock tren manifest.<bucket> moi xoa.
 type Job struct {
-	Index    *radosx.Pool
-	Data     *packstore.Pools
+	Index *radosx.Pool
+	Data  *packstore.Pools
+	// WAL: pool WAL (nil: khong co bucket ack: ssd); xoa kem wal.<blob> con sot cua cua so qua han.
+	WAL      blob.WALStore
 	Buckets  *config.Buckets
 	Instance string
 	Log      *slog.Logger
@@ -254,7 +256,17 @@ func (j *Job) RunBucket(parent context.Context, b *config.Bucket) (Stats, error)
 		g.SetLimit(conc)
 		for _, w := range wins {
 			for seq := uint32(0); seq <= w.sv.Seq; seq++ {
-				del(g, gctx, pool, blob.Name(b.Name, w.w, w.ins, seq), &blobN)
+				oid := blob.Name(b.Name, w.w, w.ins, seq)
+				if j.WAL != nil && b.Ack == "ssd" {
+					// WAL truoc, blob sau: khong de nguoi khoi phuc tao lai blob tu WAL da bi bo roi.
+					g.Go(func() error {
+						if err := j.WAL.Remove(gctx, blob.WALName(oid)); err != nil && !errors.Is(err, radosx.ErrNotFound) {
+							return fmt.Errorf("xoa %s: %w", blob.WALName(oid), err)
+						}
+						return nil
+					})
+				}
+				del(g, gctx, pool, oid, &blobN)
 			}
 		}
 		if err := g.Wait(); err != nil {

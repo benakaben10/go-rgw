@@ -67,8 +67,10 @@ func (ps *Pools) Get(ctx context.Context, name string) (*radosx.Pool, uint64, er
 
 // Store thoa s3api.Backend.
 type Store struct {
-	Index    *radosx.Pool // pool index + manifest (replicated)
-	Data     *Pools
+	Index *radosx.Pool // pool index + manifest (replicated)
+	Data  *Pools
+	// WAL: pool WAL tren SSD (nil: khong bucket nao duoc ack: ssd).
+	WAL      blob.WALStore
 	Blobs    *blob.Manager
 	Instance string
 	Now      func() time.Time
@@ -138,6 +140,7 @@ type omapIndex interface {
 // blobWriter la phan cua *blob.Manager ma duong PUT dung.
 type blobWriter interface {
 	Write(ctx context.Context, store blob.Appender, align uint64, bucket, window string, windowEnd time.Time, rec *blob.Record) (blob.Location, error)
+	WriteSSD(ctx context.Context, hdd blob.OffsetWriter, wal blob.WALStore, align uint64, bucket, window string, windowEnd time.Time, rec *blob.Record) (blob.Location, error)
 	Stats() *blob.Stats
 }
 
@@ -207,10 +210,22 @@ func (s *Store) put(ctx context.Context, ix omapIndex, bw blobWriter, pool blob.
 	mtime := obj.ModTime.Truncate(time.Millisecond)
 	window := blob.Window(now, b.Window == "hour")
 	_, wend, _ := blob.WindowRange(window)
-	loc, err := bw.Write(ctx, pool, align, b.Name, window, wend, &blob.Record{
-		Key: k.Raw, Data: obj.Body, MTime: mtime, MD5: obj.MD5, CRC32C: obj.CRC32C,
-	})
+	rec := &blob.Record{Key: k.Raw, Data: obj.Body, MTime: mtime, MD5: obj.MD5, CRC32C: obj.CRC32C}
+	var loc blob.Location
+	if b.Ack == "ssd" {
+		// Pool EC (align > 0) khong ho tro ghi theo offset kieu nay; WAL phai co.
+		hdd, ok := pool.(blob.OffsetWriter)
+		if !ok || s.WAL == nil || align != 0 {
+			return fmt.Errorf("packstore: bucket %s ack: ssd can pool replica va wal.pool", b.Name)
+		}
+		loc, err = bw.WriteSSD(ctx, hdd, s.WAL, 0, b.Name, window, wend, rec)
+	} else {
+		loc, err = bw.Write(ctx, pool, align, b.Name, window, wend, rec)
+	}
 	if err != nil {
+		if errors.Is(err, blob.ErrBackpressure) {
+			return fmt.Errorf("%w: %w", s3api.ErrBusy, err)
+		}
 		return err
 	}
 	s.fail("put.after_append")
@@ -317,24 +332,86 @@ func (s *Store) ReadRange(ctx context.Context, b *config.Bucket, info s3api.Obje
 	if err != nil {
 		return nil, err
 	}
-	buf := make([]byte, n)
-	oid := blob.Name(b.Name, e.Window, e.Instance, e.Seq)
+	var wal blob.WALStore
+	if b.Ack == "ssd" {
+		wal = s.WAL
+	}
+	return readEntry(ctx, pool, wal, s.blobStats(), blob.Name(b.Name, e.Window, e.Instance, e.Seq), e, off, n)
+}
+
+func (s *Store) blobStats() *blob.Stats {
+	if s.Blobs == nil {
+		return nil
+	}
+	return s.Blobs.Stats()
+}
+
+// blobReader la phan cua radosx.Pool ma GET dung.
+type blobReader interface {
+	Read(ctx context.Context, oid string, buf []byte, off uint64) (int, error)
+}
+
+var errShortBlob = errors.New("packstore: blob ngan hon entry index")
+
+// readFull doc n byte tu offset; thieu byte -> errShortBlob, khong co object -> radosx.ErrNotFound.
+func readFull(ctx context.Context, r blobReader, oid string, buf []byte, off uint64) error {
 	got := 0
-	for got < int(n) {
-		m, err := pool.Read(ctx, oid, buf[got:], e.Offset+uint64(off)+uint64(got))
-		if errors.Is(err, radosx.ErrNotFound) {
-			return nil, s3api.ErrNoSuchKey // blob da bi job het han xoa
-		}
+	for got < len(buf) {
+		m, err := r.Read(ctx, oid, buf[got:], off+uint64(got))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if m == 0 {
-			return nil, fmt.Errorf("packstore: blob %s ngan hon entry index", oid)
+			return fmt.Errorf("%w: %s", errShortBlob, oid)
 		}
 		got += m
 	}
-	if off == 0 && n == int64(e.Length) && crc32.Checksum(buf, blob.CRCTable) != e.CRC32C {
-		return nil, fmt.Errorf("packstore: sai crc32c o %s@%d", oid, e.Offset)
+	return nil
+}
+
+func crcOK(buf []byte, e index.Entry, off, n int64) bool {
+	return !(off == 0 && n == int64(e.Length)) || crc32.Checksum(buf, blob.CRCTable) == e.CRC32C
+}
+
+// readEntry doc [off, off+n) cua object e trong blob oid. Bucket ack: ssd (wal != nil): du lieu co the
+// chua flush xuong blob HDD, nen neu HDD thieu byte, chua co blob hoac sai crc thi doc cung offset tu
+// WAL; WAL da bi xoa (vua flush xong) thi doc lai HDD mot lan. Kiem crc luon la dieu kien cuoi.
+func readEntry(ctx context.Context, hdd blobReader, wal blob.WALStore, st *blob.Stats, oid string, e index.Entry, off, n int64) ([]byte, error) {
+	buf := make([]byte, n)
+	pos := e.Offset + uint64(off)
+	err := readFull(ctx, hdd, oid, buf, pos)
+	if err == nil && crcOK(buf, e, off, n) {
+		return buf, nil
 	}
-	return buf, nil
+	if wal != nil && (err == nil || errors.Is(err, radosx.ErrNotFound) || errors.Is(err, errShortBlob)) {
+		werr := readFull(ctx, wal, blob.WALName(oid), buf, pos)
+		if werr == nil {
+			if st != nil {
+				st.WALReads.Add(1)
+			}
+			if crcOK(buf, e, off, n) {
+				return buf, nil
+			}
+			return nil, fmt.Errorf("packstore: sai crc32c o %s@%d (WAL)", oid, e.Offset)
+		}
+		if !errors.Is(werr, radosx.ErrNotFound) && !errors.Is(werr, errShortBlob) {
+			return nil, werr
+		}
+		// WAL khong con (flush xong va da xoa): du lieu da o HDD.
+		buf = make([]byte, n)
+		err = readFull(ctx, hdd, oid, buf, pos)
+		if err == nil && crcOK(buf, e, off, n) {
+			return buf, nil
+		}
+		if err == nil {
+			return nil, fmt.Errorf("packstore: sai crc32c o %s@%d", oid, e.Offset)
+		}
+	}
+	switch {
+	case err == nil:
+		return nil, fmt.Errorf("packstore: sai crc32c o %s@%d", oid, e.Offset)
+	case errors.Is(err, radosx.ErrNotFound):
+		return nil, s3api.ErrNoSuchKey // blob da bi job het han xoa
+	}
+	return nil, err
 }

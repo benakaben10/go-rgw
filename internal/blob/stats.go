@@ -39,6 +39,8 @@ type Stats struct {
 	WALReads            atomic.Uint64 // GET phai doc tu WAL
 	Backpressure        atomic.Uint64 // PUT bi chan vi ap luc nguoc
 
+	oldest func() time.Duration // tuoi du lieu cho flush lau nhat (Manager.Stats dat)
+
 	ActiveLanes atomic.Int64  // so lan dang co lo trong Append
 	Spills      atomic.Uint64 // so object phai sang lan khac vi lan 0.. da day (lane_policy=pack)
 }
@@ -125,6 +127,14 @@ func (s *Stats) Register(reg prometheus.Registerer) {
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "packgw_wal_pending_bytes", Help: "Byte da ack chua flush xuong HDD."},
 		func() float64 { return float64(s.WALPending.Load()) }))
+	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "packgw_wal_oldest_pending_seconds", Help: "Tuoi cua du lieu da ack chua flush lau nhat."},
+		func() float64 {
+			if s.oldest == nil {
+				return 0
+			}
+			return s.oldest().Seconds()
+		}))
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "packgw_blob_lanes_active", Help: "So lan dang co lo trong Append."},
 		func() float64 { return float64(s.ActiveLanes.Load()) }))

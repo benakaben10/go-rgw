@@ -19,7 +19,7 @@ import (
 	"packgw/internal/radosx"
 )
 
-var verbose bool
+var verbose, allowWAL bool
 
 type cand struct {
 	e        index.Entry
@@ -32,6 +32,7 @@ func main() {
 	day := flag.String("day", "", "ngay yyyymmdd")
 	dry := flag.Bool("dry-run", false, "chi bao cao, khong ghi")
 	flag.BoolVar(&verbose, "v", false, "in vai entry duoc them")
+	flag.BoolVar(&allowWAL, "allow-unflushed-wal", false, "van chay du con object wal.* cua bucket (du lieu chua flush se khong duoc quet)")
 	flag.Parse()
 	if err := run(*cfgPath, *bucket, *day, *dry); err != nil {
 		fmt.Fprintln(os.Stderr, "rebuild:", err)
@@ -70,6 +71,24 @@ func run(cfgPath, bucketName, day string, dry bool) error {
 	dp, err := conn.OpenPool(b.DataPool, 1)
 	if err != nil {
 		return err
+	}
+	// Bucket ack: ssd: du lieu da ack nhung chua flush con nam trong WAL, blob HDD chua day du. Phai
+	// khoi phuc WAL (goi packgw, hoac cho no tu flush) truoc khi quet, neu khong entry se thieu.
+	if b.Ack == "ssd" && cfg.WAL.Pool != "" {
+		wp, err := conn.OpenPool(cfg.WAL.Pool, 1)
+		if err != nil {
+			return err
+		}
+		left, err := wp.ListPrefix(blob.WALPrefix + "blob." + b.Name + ".")
+		if err != nil {
+			return err
+		}
+		if len(left) > 0 {
+			fmt.Fprintf(os.Stderr, "CANH BAO: con %d object WAL chua flush/khoi phuc cua bucket %s (vd %s); entry cua du lieu trong do se thieu.\n", len(left), b.Name, left[0])
+			if !allowWAL {
+				return errors.New("khoi phuc WAL truoc (packgw tu lam moi recover_interval) roi chay lai, hoac dung -allow-unflushed-wal")
+			}
+		}
 	}
 	req, align, err := dp.Alignment(ctx)
 	if err != nil {
