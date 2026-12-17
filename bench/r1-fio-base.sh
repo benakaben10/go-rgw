@@ -1,7 +1,7 @@
 #!/bin/bash
-# Do ghi dong bo qd1 4k tren nen gia lap. File thu o /var/lib/go-rgw-disks (cung ext4 /dev/vda1 voi cac *.img cua OSD). KHONG ghi len thiet bi OSD.
+# Do ghi dong bo qd1 4k tren nen gia lap. File thu o $D (mac dinh /var/lib/go-rgw-disks, cung ext4 /dev/vda1 voi cac *.img cua OSD). KHONG ghi len thiet bi OSD.
 set -u
-D=/var/lib/go-rgw-disks; OUT=$1; RT=${RT:-20}
+D=${D:-/var/lib/go-rgw-disks}; OUT=$1; RT=${RT:-20}
 : > $OUT
 run() { # name file/dev extra...
   n=$1; f=$2; shift 2

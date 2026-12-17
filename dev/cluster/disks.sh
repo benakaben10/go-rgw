@@ -15,12 +15,21 @@
 #   iocost tinh chi phi sau khi gop request nen 64 KiB tuan tu cua BlueStore khong bi tinh nhu
 #   64 lan seek (blkio iops cua docker tinh tung bio nen qua bi quan cho ghi tuan tu).
 #   iocost khong gioi han IO cua cgroup goc: chay fio kiem tra tu shell nguoi dung (cgroup con).
-# 3 "NVMe/SSD" cho pool index: file -> loop direct-io, khong gioi han.
+# 3 "NVMe/SSD" cho pool index (osd.6-8), loop direct-io, khong gioi han. NVME_BACKING chon nen:
+#   ram (mac dinh): file trong tmpfs ($RAM_DIR, mac dinh /var/lib/go-rgw-disks-ram, size 16g), moi o NVME_SIZE=5G
+#     (tmpfs chi cap phat RAM khi co ghi). Ghi dong bo duoi 0,1 ms (fio qd1 4 KiB fsync: ~12.500/s, bench/results/r2-fio-ram.txt).
+#     Ly do: file tren ext4 cua dia ao (NVME_BACKING=disk) mat 6-8 ms moi ghi dong bo, ~150 lan/s, nut that gia o ca gateway va RGW
+#     (docs/REPORT-prodlike.md muc 13, 14). LUU Y: khi may khoi dong lai tmpfs mat, ba OSD ssd mat du lieu va cum dev phai dung lai
+#     tu dau (disks.sh up roi xoa volume go-rgw_ceph-data va chay lai start.sh); hdd khong bi anh huong.
+#     Doi nen tren cum dang chay, tung OSD: dev/cluster/replace-ssd-osd.sh <6|7|8>.
+#   disk: file nvmeN.img 20G tren ext4 nhu truoc 2026-12-17.
 # Day van la mo phong gan dung: khong mo phong vi tri dau doc, vung trong/ngoai dia, cache cua o.
 set -euo pipefail
 PROFILE=${CLUSTER_PROFILE:-prodlike}
 DIR=${DISK_DIR:-/var/lib/go-rgw-disks}
-HDD_SIZE=${HDD_SIZE:-60G}; NVME_SIZE=${NVME_SIZE:-20G}; DB_SIZE=${DB_SIZE:-8G}
+NVME_BACKING=${NVME_BACKING:-ram}; RAM_DIR=${RAM_DIR:-/var/lib/go-rgw-disks-ram}
+case "$NVME_BACKING" in ram) NVME_DIR=$RAM_DIR; NVME_SIZE=${NVME_SIZE:-5G};; disk) NVME_DIR=$DIR; NVME_SIZE=${NVME_SIZE:-20G};; *) echo "NVME_BACKING phai la ram hoac disk"; exit 1;; esac
+HDD_SIZE=${HDD_SIZE:-60G}; DB_SIZE=${DB_SIZE:-8G}
 case "$PROFILE" in
   prodlike)
     HDD_READ_MS=${HDD_READ_MS:-9}; HDD_WRITE_MS=${HDD_WRITE_MS:-9}
@@ -53,7 +62,7 @@ if [ "$cmd" = down ]; then
   done
   for i in 0 1 2 3 4 5; do t=$(readlink -f /dev/gorgw-db$i 2>/dev/null || true); [ -b "$t" ] && losetup -d "$t" || true; rm -f /dev/gorgw-db$i; done
   for i in 0 1 2; do t=$(readlink -f /dev/gorgw-nvme$i 2>/dev/null || true); [ -b "$t" ] && losetup -d "$t" || true; rm -f /dev/gorgw-nvme$i; done
-  for f in "$DIR"/*.img; do [ -e "$f" ] || continue; l=$(loop_of "$f"); [ -n "$l" ] && losetup -d "$l" || true; done
+  for f in "$DIR"/*.img "$RAM_DIR"/*.img; do [ -e "$f" ] || continue; l=$(loop_of "$f"); [ -n "$l" ] && losetup -d "$l" || true; done
   # loop con tro toi anh da xoa (vd sau khi xoa anh truoc khi go)
   for l in $(losetup -a | awk -F: -v d="$DIR/" 'index($0, d) {print $1}'); do losetup -d "$l" || true; done
   exit 0
@@ -82,8 +91,9 @@ for i in $(seq 0 $((NDB - 1))); do
   l=$(loop_of "$f"); [ -n "$l" ] || l=$(losetup -f --show --direct-io=on "$f")
   ln -sfn "$l" "/dev/gorgw-db$i"
 done
+[ "$NVME_BACKING" = ram ] && { mkdir -p "$RAM_DIR"; mountpoint -q "$RAM_DIR" || mount -t tmpfs -o size=16g,mode=755 tmpfs "$RAM_DIR"; }
 for i in 0 1 2; do
-  f="$DIR/nvme$i.img"; [ -f "$f" ] || truncate -s "$NVME_SIZE" "$f"
+  f="$NVME_DIR/nvme$i.img"; [ -f "$f" ] || truncate -s "$NVME_SIZE" "$f"
   l=$(loop_of "$f"); [ -n "$l" ] || l=$(losetup -f --show --direct-io=on "$f")
   ln -sfn "$l" "/dev/gorgw-nvme$i"
 done

@@ -1,0 +1,12 @@
+== ext4-file-fsync1 (/var/lib/go-rgw-disks-ram/fio-scratch.img) --fsync=1
+  iops=443864.5 write clat p50=0.00 p99=0.00 ms
+== ext4-file-sync1 (/var/lib/go-rgw-disks-ram/fio-scratch.img) --sync=1
+  iops=576289.8 write clat p50=0.00 p99=0.00 ms
+== ssdlike-loop-fsync1 (/dev/loop30) --fsync=1
+  iops=12490.3 write clat p50=0.04 p99=0.08 ms
+== ssdlike-loop-sync1 (/dev/loop30) --sync=1
+  iops=10183.1 write clat p50=0.09 p99=0.20 ms
+== hddlike-fsync1 (/dev/loop31) --fsync=1
+  iops=53.7 write clat p50=9.24 p99=10.55 ms
+== hddlike-sync1 (/dev/loop31) --sync=1
+  iops=36.0 write clat p50=27.66 p99=29.23 ms
