@@ -23,6 +23,11 @@ type Stats struct {
 	AppendNanos, AppendCount atomic.Uint64 // thoi gian Append: tinh cho tung lan append (ca lan loi)
 	IndexNanos, IndexCount   atomic.Uint64 // thoi gian ghi index cua PUT (do packstore bao)
 
+	IndexGetNanos, IndexGetCount atomic.Uint64 // OmapGet cua dedupe (song song hoac doc lai)
+	IndexSetNanos, IndexSetCount atomic.Uint64 // OmapSet / OmapSetIf cua PUT
+	IndexConflicts               atomic.Uint64 // so lan OmapSetIf xung dot phai thu lai
+	RegisterNanos, RegisterCount atomic.Uint64 // register (camera/ngay) cua PUT
+
 	ActiveLanes atomic.Int64  // so lan dang co lo trong Append
 	Spills      atomic.Uint64 // so object phai sang lan khac vi lan 0.. da day (lane_policy=pack)
 }
@@ -31,6 +36,24 @@ type Stats struct {
 func (s *Stats) ObserveIndex(d time.Duration) {
 	s.IndexNanos.Add(uint64(d))
 	s.IndexCount.Add(1)
+}
+
+// ObserveIndexGet ghi nhan mot lan doc index (dedupe).
+func (s *Stats) ObserveIndexGet(d time.Duration) {
+	s.IndexGetNanos.Add(uint64(d))
+	s.IndexGetCount.Add(1)
+}
+
+// ObserveIndexSet ghi nhan mot lan ghi index (OmapSet/OmapSetIf).
+func (s *Stats) ObserveIndexSet(d time.Duration) {
+	s.IndexSetNanos.Add(uint64(d))
+	s.IndexSetCount.Add(1)
+}
+
+// ObserveRegister ghi nhan mot lan register cua PUT.
+func (s *Stats) ObserveRegister(d time.Duration) {
+	s.RegisterNanos.Add(uint64(d))
+	s.RegisterCount.Add(1)
 }
 
 func (s *Stats) observeBatch(objects int) {
@@ -71,6 +94,13 @@ func (s *Stats) Register(reg prometheus.Registerer) {
 	cf("packgw_blob_append_count_total", "So lan Append da do (ca loi).", count(&s.AppendCount), nil)
 	cf("packgw_blob_index_seconds_total", "Tong thoi gian ghi index cua PUT.", secs(&s.IndexNanos), nil)
 	cf("packgw_blob_index_count_total", "So lan ghi index da do.", count(&s.IndexCount), nil)
+	cf("packgw_blob_index_get_seconds_total", "Tong thoi gian doc index (dedupe) cua PUT.", secs(&s.IndexGetNanos), nil)
+	cf("packgw_blob_index_get_count_total", "So lan doc index da do.", count(&s.IndexGetCount), nil)
+	cf("packgw_blob_index_set_seconds_total", "Tong thoi gian ghi index (OmapSet/OmapSetIf) cua PUT.", secs(&s.IndexSetNanos), nil)
+	cf("packgw_blob_index_set_count_total", "So lan ghi index da do.", count(&s.IndexSetCount), nil)
+	cf("packgw_blob_index_conflicts_total", "So lan OmapSetIf xung dot phien ban phai thu lai.", count(&s.IndexConflicts), nil)
+	cf("packgw_put_register_seconds_total", "Tong thoi gian register camera/ngay cua PUT.", secs(&s.RegisterNanos), nil)
+	cf("packgw_put_register_count_total", "So lan register da do.", count(&s.RegisterCount), nil)
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "packgw_blob_lanes_active", Help: "So lan dang co lo trong Append."},
 		func() float64 { return float64(s.ActiveLanes.Load()) }))

@@ -87,7 +87,7 @@ func run(cfgPath string, log *slog.Logger) error {
 			return fmt.Errorf("mo pool index %s: %w", cfg.Rados.IndexPool, err)
 		}
 		data := &packstore.Pools{Conn: conn, BalanceReads: cfg.Rados.BalanceReads == nil || *cfg.Rados.BalanceReads}
-		st := &packstore.Store{Index: idx, Data: data, Instance: instance, Fail: fail}
+		st := &packstore.Store{Index: idx, Data: data, Instance: instance, Fail: fail, DedupePeek: cfg.Blob.DedupePeek}
 		st.Blobs = &blob.Manager{Instance: instance, Seqs: st, Hook: fail, Params: blob.Params{
 			BatchWait: cfg.Blob.BatchWait, BatchBytes: cfg.Blob.BatchBytes, MaxBlob: cfg.Blob.MaxBlob, Lanes: cfg.Blob.Lanes,
 			LanePolicy: cfg.Blob.LanePolicy, PackSpillBytes: cfg.Blob.PackSpillBytes, ReplicaAlign: cfg.Blob.ReplicaAlign,
