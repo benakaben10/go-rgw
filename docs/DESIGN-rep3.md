@@ -167,6 +167,16 @@ Ngoài ra bộ đệm lô được tái dùng theo lớp kích thước. Số đ
 `packgw_blob_batch_objects_total{upto}` (không cộng dồn theo ngưỡng), `packgw_blob_queue_wait_seconds_total`/`_count_total`, `_append_seconds_total`/`_count_total`,
 `_index_seconds_total`/`_count_total`, `packgw_blob_lanes_active`, `packgw_blob_lane_spills_total`. **Chưa đo**: chưa biết `pack` giảm lần ghi HDD và `replica_align` thay đổi gì trên cụm thật.
 
+**Đọc dedupe song song với append (nhánh `opt-round2`, chưa đo).** Với `dedupe: check`, `Put` khởi động một goroutine `OmapGet` (index trên SSD) ngay trước `Blobs.Write`;
+lần thử đầu của `putIfAbsent` dùng kết quả đó, không đọc lại, nên sau append chỉ còn một lượt `OmapSetIf`. `ErrConflict` thì quay về vòng đọc lại + ghi như cũ (tối đa 20 lần).
+Đọc song song lỗi thì PUT không hỏng: đọc lại tuần tự. Kênh có đệm 1 nên goroutine luôn kết thúc dù `Write` lỗi hay ctx bị huỷ. `dedupe: trust` không đọc.
+Ngữ nghĩa giữ nguyên (cùng MD5 là thành công, khác MD5 là `ErrPreconditionFailed`, bản ghi thừa trong blob khi PUT lặp là chấp nhận được);
+`put.after_append` và `put.after_index` giữ vị trí cũ.
+
+- `blob.dedupe_peek` (duration, mặc định 0 = tắt): chờ kết quả đọc tối đa khoảng này trước khi append; nếu key đã tồn tại thì bỏ qua append (PUT lặp không để lại bản ghi thừa). Hết hạn mà chưa có kết quả thì append như thường.
+- Số đo mới: `packgw_blob_index_get_seconds_total`/`_count_total`, `packgw_blob_index_set_seconds_total`/`_count_total`, `packgw_blob_index_conflicts_total` (số lần `OmapSetIf` xung đột phải thử lại),
+  `packgw_put_register_seconds_total`/`_count_total`. Metric tổng `packgw_blob_index_*` giữ nguyên (nay là thời gian từ sau append tới khi xong index, nên không còn gồm lượt đọc chạy song song).
+
 **Hết hạn.**
 
 - Job chạy mỗi giờ cho mọi bucket (trước: bucket `window: day` chạy mỗi ngày). Khoảng đệm trước khi xoá blob là min(cửa sổ, 1 giờ) (trước: một cửa sổ).

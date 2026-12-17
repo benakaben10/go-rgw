@@ -67,6 +67,8 @@ type BlobParams struct {
 	PackSpillBytes int `yaml:"pack_spill_bytes"`
 	// ReplicaAlign: can le lo (byte) tren pool replica; 0 = khong dem. Luy thua 2 trong [4096, 1 MiB].
 	ReplicaAlign uint64 `yaml:"replica_align"`
+	// DedupePeek: (dedupe: check) cho doc index song song toi da khoang nay truoc khi append de bo qua append khi key da ton tai; 0 = khong cho.
+	DedupePeek time.Duration `yaml:"dedupe_peek"`
 }
 
 // Expiry cau hinh job het han.

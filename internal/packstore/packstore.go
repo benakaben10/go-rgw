@@ -74,6 +74,9 @@ type Store struct {
 	Now      func() time.Time
 	// Fail goi o cac diem giua buoc de thu kill tien trinh (failpoint); nil khi chay that.
 	Fail func(point string)
+	// DedupePeek (dedupe: check): cho doc index song song toi da khoang nay truoc khi append;
+	// key da ton tai thi bo qua append. 0 = khong cho (luon append, doc chay song song).
+	DedupePeek time.Duration
 
 	seen sync.Map // "bucket/day/camera" va "bucket/day" da dang ky trong ngay
 }
@@ -100,10 +103,10 @@ func (s *Store) RecordSeq(ctx context.Context, bucket, window, instance string, 
 
 // register them camera vao cams.<bucket>.<ngay> va ngay vao manifest o lan PUT dau tien
 // cua camera trong ngay, truoc khi co entry index, de job het han biet object index nao ton tai.
-func (s *Store) register(ctx context.Context, bucket, day, camera string) error {
+func (s *Store) registerOn(ctx context.Context, ix omapIndex, bucket, day, camera string) error {
 	dk := bucket + "/" + day
 	if _, ok := s.seen.Load(dk); !ok {
-		if err := s.Index.OmapSet(ctx, index.ManifestName(bucket), map[string][]byte{index.DayKey(day): nil}); err != nil {
+		if err := ix.OmapSet(ctx, index.ManifestName(bucket), map[string][]byte{index.DayKey(day): nil}); err != nil {
 			return err
 		}
 		s.seen.Store(dk, struct{}{})
@@ -112,7 +115,7 @@ func (s *Store) register(ctx context.Context, bucket, day, camera string) error 
 	if _, ok := s.seen.Load(ck); ok {
 		return nil
 	}
-	if err := s.Index.OmapSet(ctx, index.CamsName(bucket, day), map[string][]byte{camera: nil}); err != nil {
+	if err := ix.OmapSet(ctx, index.CamsName(bucket, day), map[string][]byte{camera: nil}); err != nil {
 		return err
 	}
 	s.seen.Store(ck, struct{}{})
@@ -125,6 +128,19 @@ func dayDiff(a, b time.Time) time.Duration {
 	return time.Date(ya, ma, da, 0, 0, 0, 0, time.UTC).Sub(time.Date(yb, mb, db, 0, 0, 0, 0, time.UTC))
 }
 
+// omapIndex la phan cua *radosx.Pool ma duong PUT dung; tach ra de test don vi bang fake.
+type omapIndex interface {
+	OmapSet(ctx context.Context, oid string, pairs map[string][]byte) error
+	OmapGet(ctx context.Context, oid string, keys []string) (radosx.Versioned, error)
+	OmapSetIf(ctx context.Context, oid string, base radosx.Versioned, pairs map[string][]byte) error
+}
+
+// blobWriter la phan cua *blob.Manager ma duong PUT dung.
+type blobWriter interface {
+	Write(ctx context.Context, store blob.Appender, align uint64, bucket, window string, windowEnd time.Time, rec *blob.Record) (blob.Location, error)
+	Stats() *blob.Stats
+}
+
 func (s *Store) Put(ctx context.Context, b *config.Bucket, k keyparse.Key, obj s3api.PutObject) error {
 	now := s.now()
 	if d := dayDiff(k.Time, now); d > 24*time.Hour || d < -24*time.Hour {
@@ -134,14 +150,64 @@ func (s *Store) Put(ctx context.Context, b *config.Bucket, k keyparse.Key, obj s
 	if err != nil {
 		return err
 	}
+	return s.put(ctx, s.Index, s.Blobs, pool, align, b, k, obj, now)
+}
+
+// dedupeRead la ket qua doc index chay song song voi append.
+type dedupeRead struct {
+	v   radosx.Versioned
+	err error
+}
+
+func (s *Store) put(ctx context.Context, ix omapIndex, bw blobWriter, pool blob.Appender, align uint64,
+	b *config.Bucket, k keyparse.Key, obj s3api.PutObject, now time.Time) error {
+	st := bw.Stats()
 	day := k.Day()
-	if err := s.register(ctx, b.Name, day, k.Camera); err != nil {
+	tReg := time.Now()
+	err := s.registerOn(ctx, ix, b.Name, day, k.Camera)
+	st.ObserveRegister(time.Since(tReg))
+	if err != nil {
 		return err
 	}
+	idx, key := index.ObjectName(b.Name, day, k.Camera), k.Suffix()
+	trust := b.Dedupe == "trust"
+
+	// dedupe: check -> doc index chay song song voi append (kenh co dem: goroutine luon ket thuc,
+	// ke ca khi Write loi hay ctx bi huy).
+	var pre chan dedupeRead
+	if !trust {
+		pre = make(chan dedupeRead, 1)
+		go func() {
+			t := time.Now()
+			v, err := ix.OmapGet(ctx, idx, []string{key})
+			st.ObserveIndexGet(time.Since(t))
+			pre <- dedupeRead{v, err}
+		}()
+	}
+	var first *dedupeRead
+	if pre != nil && s.DedupePeek > 0 {
+		// Cho doc xong toi da DedupePeek; neu key da ton tai thi bo qua append.
+		tm := time.NewTimer(s.DedupePeek)
+		select {
+		case r := <-pre:
+			first = &r
+		case <-tm.C:
+		case <-ctx.Done():
+			tm.Stop()
+			return ctx.Err()
+		}
+		tm.Stop()
+		if first != nil && first.err == nil {
+			if done, err := dedupeDecision(first.v, key, obj.MD5); done {
+				return err
+			}
+		}
+	}
+
 	mtime := obj.ModTime.Truncate(time.Millisecond)
 	window := blob.Window(now, b.Window == "hour")
 	_, wend, _ := blob.WindowRange(window)
-	loc, err := s.Blobs.Write(ctx, pool, align, b.Name, window, wend, &blob.Record{
+	loc, err := bw.Write(ctx, pool, align, b.Name, window, wend, &blob.Record{
 		Key: k.Raw, Data: obj.Body, MTime: mtime, MD5: obj.MD5, CRC32C: obj.CRC32C,
 	})
 	if err != nil {
@@ -152,42 +218,76 @@ func (s *Store) Put(ctx context.Context, b *config.Bucket, k keyparse.Key, obj s
 		Window: loc.Window, Instance: loc.Instance, Seq: loc.Seq, Offset: loc.Offset, Length: loc.Length,
 		CRC32C: obj.CRC32C, MD5: obj.MD5, MTime: mtime,
 	}
-	idx, key, val := index.ObjectName(b.Name, day, k.Camera), k.Suffix(), e.Marshal()
+	val := e.Marshal()
 	tIdx := time.Now()
-	if b.Dedupe == "trust" {
-		err = s.Index.OmapSet(ctx, idx, map[string][]byte{key: val})
+	if trust {
+		t := time.Now()
+		err = ix.OmapSet(ctx, idx, map[string][]byte{key: val})
+		st.ObserveIndexSet(time.Since(t))
 	} else {
-		err = s.putIfAbsent(ctx, idx, key, val, obj.MD5)
+		if first == nil {
+			select {
+			case r := <-pre:
+				first = &r
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		var pv *radosx.Versioned
+		if first.err == nil { // doc song song loi: doc lai tuan tu nhu cu
+			pv = &first.v
+		}
+		err = s.putIfAbsent(ctx, ix, st, idx, key, val, obj.MD5, pv)
 	}
-	s.Blobs.Stats().ObserveIndex(time.Since(tIdx))
+	st.ObserveIndex(time.Since(tIdx))
 	if err == nil {
 		s.fail("put.after_index")
 	}
 	return err
 }
 
+// dedupeDecision: key da ton tai thi done=true va err la ket qua (nil neu cung MD5).
+func dedupeDecision(v radosx.Versioned, key string, md5 [16]byte) (done bool, err error) {
+	old, ok := v.Values[key]
+	if !ok {
+		return false, nil
+	}
+	e, err := index.Unmarshal(old)
+	if err != nil {
+		return true, err
+	}
+	if e.MD5 == md5 {
+		return true, nil // client gui lai cung noi dung
+	}
+	return true, s3api.ErrPreconditionFailed
+}
+
 // putIfAbsent: "key chua ton tai" lam theo kieu khoa lac quan voi AssertVersion vi go-ceph
-// khong co guard so sanh omap trong write op.
-func (s *Store) putIfAbsent(ctx context.Context, idx, key string, val []byte, md5 [16]byte) error {
+// khong co guard so sanh omap trong write op. pre (neu co) la ket qua doc dung cho lan thu dau.
+func (s *Store) putIfAbsent(ctx context.Context, ix omapIndex, st *blob.Stats, idx, key string, val []byte, md5 [16]byte, pre *radosx.Versioned) error {
 	for attempt := 0; attempt < 20; attempt++ {
-		v, err := s.Index.OmapGet(ctx, idx, []string{key})
-		if err != nil {
-			return err
-		}
-		if old, ok := v.Values[key]; ok {
-			e, err := index.Unmarshal(old)
+		var v radosx.Versioned
+		if pre != nil {
+			v, pre = *pre, nil
+		} else {
+			t := time.Now()
+			var err error
+			v, err = ix.OmapGet(ctx, idx, []string{key})
+			st.ObserveIndexGet(time.Since(t))
 			if err != nil {
 				return err
 			}
-			if e.MD5 == md5 {
-				return nil // client gui lai cung noi dung
-			}
-			return s3api.ErrPreconditionFailed
 		}
-		err = s.Index.OmapSetIf(ctx, idx, v, map[string][]byte{key: val})
+		if done, err := dedupeDecision(v, key, md5); done {
+			return err
+		}
+		t := time.Now()
+		err := ix.OmapSetIf(ctx, idx, v, map[string][]byte{key: val})
+		st.ObserveIndexSet(time.Since(t))
 		if !errors.Is(err, radosx.ErrConflict) {
 			return err
 		}
+		st.IndexConflicts.Add(1)
 	}
 	return s3api.ErrBusy
 }
