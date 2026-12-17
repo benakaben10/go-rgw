@@ -70,7 +70,7 @@ gwsnap() { # $1 file
   local id ip
   for id in $($DC ps -q packgw); do
     ip=$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $id)
-    echo "C $id"; $DC exec -T dev curl -s http://$ip:8080/_packgw/metrics | grep -E '^packgw_(requests_total|rados_op_seconds_count)'
+    echo "C $id"; $DC exec -T dev curl -s http://$ip:8080/_packgw/metrics | grep -E '^packgw_(requests_total|rados_op_seconds_count|blob_)'
   done > "$1"
 }
 

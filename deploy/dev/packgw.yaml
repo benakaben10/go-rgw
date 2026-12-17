@@ -22,10 +22,10 @@ limits:
 blob:
   batch_bytes: 4194304         # lo ghi 4 MiB (mac dinh cua code: 1 MiB); bench/run-prodlike-clips.sh doi dong nay khi quet
   lanes: 4                     # so lan ghi (blob dang mo) moi bucket moi instance; bench/run-prodlike-clips.sh doi de thu 8/16
-  # (chua do, mac dinh cua code: lane_policy pack, pack_spill_bytes = batch_bytes, replica_align 0) docs/DESIGN-rep3.md muc 8
-  # lane_policy: pack          # pack: don object vao lan thap nhat chua day; spread: lan it viec nhat (hanh vi cu)
-  # pack_spill_bytes: 0        # nguong byte cho cua mot lan truoc khi tran sang lan ke tiep (0 = batch_bytes)
-  # replica_align: 0           # dem lo toi boi so nay tren pool replica (0 hoac luy thua 2 trong [4096, 1 MiB], vd 4096)
+  # Vong 1 (docs/DESIGN-rep3.md muc 8). bench/run-r1.sh doi 3 dong duoi day truoc moi o A/B/C/D.
+  lane_policy: spread          # pack (mac dinh cua code): don object vao lan thap nhat chua day; spread: lan it viec nhat (hanh vi cu)
+  pack_spill_bytes: 0          # nguong byte cho cua mot lan truoc khi tran sang lan ke tiep (0 = batch_bytes)
+  replica_align: 0             # dem lo toi boi so nay tren pool replica (0 hoac luy thua 2 trong [4096, 1 MiB], vd 4096)
 clock_skew: 15m
 buckets:
   - bucket: cam-45d
