@@ -199,3 +199,92 @@ Ngữ nghĩa giữ nguyên (cùng MD5 là thành công, khác MD5 là `ErrPrecon
 1. Đo trên prod bằng pool `pack.test.data.rep3` riêng (`docs/DEPLOY.md`), nhất là ghi liên tục 10 phút ở 50%/80% tải.
 2. Đo `blob.batch_wait` dài hơn 2 ms ở tải vừa (gom được nhiều clip hơn mỗi lần ghi HDD, đổi lại thêm độ trễ), và tải cố định của RGW với clip 2 s/5 s để so trực tiếp.
 3. Chốt số camera và số ngày lưu theo bảng ở mục 3; nếu cần 80.000 camera lâu hơn ~2,6 ngày thì phải thêm đĩa hoặc giảm bitrate.
+
+## 11. Chế độ ack trên SSD
+
+Đo ở tải vừa: độ trễ PUT của gateway và RGW đều bằng một lần commit HDD (~150–190 ms), còn commit SSD chỉ 1–3 ms.
+Chế độ `ack: ssd` (tuỳ chọn theo bucket, mặc định `ack: hdd` giữ nguyên hành vi cũ từng byte) trả lời client sau khi dữ liệu đã bền
+trên SSD replica 3, rồi ghi xuống HDD sau theo khối lớn tuần tự. Không đổi định dạng bản ghi blob và entry index.
+
+### Cấu hình
+
+```yaml
+wal:
+  pool: pack.wal            # pool replica 3 trên SSD (crush rule class ssd)
+  flush_bytes: 8388608      # flush khi một blob có ngần này byte chờ (8 MiB)
+  flush_interval: 1s        # hoặc khi dữ liệu chờ lâu nhất quá ngưỡng này
+  max_pending_bytes: 268435456   # trần byte đã ack chưa flush của mỗi gateway (256 MiB)
+  pending_wait: 5s          # PUT chờ áp lực ngược tối đa bao lâu trước khi trả 503 SlowDown
+  lock_ttl: 30s             # thời hạn khoá RADOS trên object WAL (gia hạn mỗi lock_ttl/3)
+  recover_interval: 30s     # chu kỳ quét wal.* để khôi phục
+buckets:
+  - bucket: clip-2s-ssd
+    ack: ssd                # hdd (mặc định) | ssd
+```
+
+Kiểm tra hợp lệ: `ack: ssd` đòi `wal.pool` và `blob.replica_align ≥ 4096`. Pool dữ liệu phải là replica (pool EC không bật ghi đè,
+nên PUT bị từ chối lúc chạy với lỗi rõ ràng; cấu hình không biết loại pool nên không bắt được lúc nạp).
+
+### Luồng ghi
+
+1. Lane gom lô như cũ. Với bucket `ack: ssd`, writer tự theo dõi offset của blob; mỗi lô (đã đệm tới `replica_align`) được ghi vào
+   object `wal.<tên blob>` trong pool WAL **đúng tại offset mà lô sẽ nằm trong blob** (ghi theo offset tường minh, không append).
+2. WAL commit xong (đủ 3 bản sao đã commit khi PG khoẻ) và khoá WAL còn chắc chắn còn thuê → ghi index như cũ (entry trỏ vị trí cuối cùng
+   trong blob HDD) → trả 200.
+3. Lỗi ghi WAL: lô đó (và PUT của nó) lỗi, blob được roll như lỗi append hiện tại; vùng đó là lỗ không có index.
+4. Flusher (mỗi blob) giữ các lô đã commit WAL trong bộ nhớ (chính bộ đệm lô từ pool đệm, không chép thêm) và ghi xuống blob HDD theo thứ tự,
+   liên tục từ mốc đã flush, **một lần ghi lớn mỗi đợt** (tối đa 32 MiB mỗi lần ghi). Blob HDD vì thế luôn có kích thước đúng bằng mốc đã flush.
+   Lỗi ghi HDD: thử lại với backoff 100 ms → 5 s, không mất dữ liệu (WAL còn). Blob đã roll và flush hết thì xoá object WAL.
+5. Áp lực ngược: tổng byte đã ack chưa flush không vượt `max_pending_bytes`; vượt thì PUT chờ (tôn trọng ctx), quá `pending_wait` thì trả 503 SlowDown
+   (cùng đường `s3api.ErrBusy` hiện có). Ngân sách tính theo byte mã hoá của bản ghi (chưa tính phần đệm).
+
+### Luồng đọc
+
+GET đọc blob HDD như cũ. Chỉ với bucket `ack: ssd`: nếu HDD thiếu byte, chưa có blob, hoặc sai crc32c thì đọc cùng offset từ `wal.<tên blob>`;
+nếu WAL không còn (vừa flush xong và bị xoá) thì đọc lại HDD một lần. Kiểm crc32c như hiện tại là điều kiện cuối cùng. Chưa có tối ưu
+"trả thẳng từ bộ nhớ của gateway đang giữ".
+
+### Bảo đảm độ bền
+
+- Client nhận 200 khi dữ liệu đã commit trên pool WAL (replica 3 trên SSD). Khi PG suy giảm (còn `min_size` bản sao) thì bằng số bản sao đang hoạt động,
+  đúng như mọi ghi RADOS khác.
+- Mất gateway: dữ liệu đã ack nằm trong WAL, được khôi phục sang HDD (bên dưới). Index đã trỏ đúng vị trí cuối cùng; GET qua WAL cho tới khi khôi phục xong.
+- Chủ sở hữu WAL giữ khoá độc quyền RADOS (`LockExclusive`, TTL `lock_ttl`, gia hạn mỗi TTL/3). Gateway chỉ ack lô khi hạn thuê (tính từ lúc BẮT ĐẦU lần
+  gia hạn gần nhất, trừ 20% TTL) còn hiệu lực, kiểm sau khi WAL commit. Nhờ đó gateway bị treo/cách ly quá hạn không ack thêm, và mọi lô đã ack đều đã commit
+  trước khi người khôi phục có thể lấy khoá, nên người khôi phục luôn thấy chúng. Mất hạn thuê → PUT đó lỗi, writer roll sang blob mới (khoá và WAL mới).
+  Gặp EBUSY khi gia hạn (khoá bị lấy thật sự) → flusher bỏ phần chưa flush của blob đó và KHÔNG xoá WAL (người khôi phục đã/đang xử lý).
+- Giả định: đồng hồ các nút chạy cùng tốc độ (sai lệch tốc độ ≪ 20% TTL).
+
+### Khôi phục sau crash
+
+Mỗi gateway khi khởi động và mỗi `recover_interval`: liệt kê `wal.*`; với mỗi object lấy được khoá (chủ đã chết hoặc hết hạn; cookie khác chủ nên chủ sống
+trả EBUSY), đọc WAL, ghi phần từ **kích thước hiện tại của blob HDD** đến hết WAL xuống blob đúng offset (cùng byte, cùng offset nên idempotent, tiếp tục được nếu
+crash giữa chừng), rồi xoá WAL. Hai gateway không khôi phục cùng một WAL vì khoá loại trừ. WAL của bucket không có trong cấu hình thì bỏ qua (cảnh báo);
+WAL của cửa sổ đã quá hạn lưu thì chỉ xoá, không tạo lại blob.
+
+Đuôi WAL có thể chứa lô của PUT đã bị từ chối (ghi WAL xong nhưng mất hạn thuê trước khi ack): lô đó cũng được ghi xuống blob nhưng không có index,
+y như vùng rác của một append lỗi hiện nay; `tools/rebuild` sẽ nhặt nó nếu key chưa có entry. Đây là hành vi sẵn có của thiết kế blob (xem mục giới hạn của `tools/rebuild`).
+
+### Tắt êm, hết hạn, rebuild
+
+- `Close()` flush hết xuống HDD và xoá WAL (tối đa 25 s trong `packgw`; quá hạn thì bỏ, nhả khoá để người khác khôi phục ngay).
+- Job hết hạn xoá `wal.<blob>` (nếu còn) trước khi xoá blob của cửa sổ hết hạn.
+- `tools/rebuild` từ chối chạy (trừ `-allow-unflushed-wal`) khi còn object `wal.*` của bucket `ack: ssd`: dữ liệu chưa flush chưa có trong blob HDD, phải
+  để gateway khôi phục WAL trước khi quét.
+
+### Metric (`/_packgw/metrics`)
+
+`packgw_wal_write_seconds_total`, `packgw_wal_write_count_total`, `packgw_wal_flush_bytes_total`, `packgw_wal_flush_count_total`, `packgw_wal_flush_seconds_total`,
+`packgw_wal_flush_errors_total`, `packgw_wal_pending_bytes` (gauge), `packgw_wal_oldest_pending_seconds` (gauge: tuổi dữ liệu chờ flush lâu nhất),
+`packgw_wal_recovered_total`, `packgw_wal_recovered_bytes_total`, `packgw_wal_reads_total` (GET phải đọc từ WAL), `packgw_wal_backpressure_total` (PUT bị chặn vì áp lực ngược).
+
+### Giới hạn đã biết
+
+- **Toàn bộ dữ liệu của bucket `ack: ssd` đi qua SSD một lần** (ghi 3 bản sao): hao mòn SSD (DWPD) và băng thông ghi SSD là điều kiện triển khai. Ví dụ ghi 1 GB/s
+  vào bucket này là 3 GB/s ghi vật lý lên SSD và ~86 TB/ngày logic (260 TB/ngày vật lý); phải tính theo TBW của SSD và số OSD SSD.
+- Dung lượng SSD cần ≈ số blob đang mở × kích thước blob × 3 (blob đang mở = số lane × số cửa sổ đang ghi × số gateway; WAL xoá ngay khi blob roll và flush xong,
+  nên giá trị này là mức tối đa, thường thấp hơn nhiều vì flusher xả mỗi `flush_interval`). Trần cứng theo gateway là `max_pending_bytes × 3`.
+- Mỗi blob mở có một object WAL (một lock, một goroutine flusher, một goroutine gia hạn): với `lanes: 16` × số bucket ssd × số gateway là vài chục tới vài trăm object, không đáng kể cho RADOS.
+- Chưa hỗ trợ pool EC làm pool dữ liệu; chuyển bucket từ `ssd` về `hdd` khi còn WAL chưa flush sẽ làm GET không còn fallback qua WAL (chờ vài giây cho flusher xả hết, hoặc để khôi phục xử lý).
+- Hai pool (index, WAL) và HDD không có giao dịch chung: nếu gateway chết sau khi ghi WAL nhưng trước khi ghi index thì lô đó là rác không có index (như mục 9 hiện nay).
+- GET của object vừa ack luôn phải đọc WAL cho tới khi flush (≤ `flush_interval` + thời gian ghi HDD); tối ưu trả từ bộ nhớ chưa làm.

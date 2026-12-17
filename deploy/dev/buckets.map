@@ -12,3 +12,6 @@ clip-2s-r3 be_packgw
 clip-5s-r3 be_packgw
 clip-30s-r3 be_packgw
 clip-30s-r3b64 be_packgw
+clip-2s-ssd be_packgw
+clip-5s-ssd be_packgw
+clip-30s-ssd be_packgw

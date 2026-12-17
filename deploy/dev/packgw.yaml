@@ -26,6 +26,16 @@ blob:
   lane_policy: pack          # pack (mac dinh cua code): don object vao lan thap nhat chua day; spread: lan it viec nhat (hanh vi cu)
   pack_spill_bytes: 1          # nguong byte cho cua mot lan truoc khi tran sang lan ke tiep (0 = batch_bytes)
   replica_align: 4096             # dem lo toi boi so nay tren pool replica (0 hoac luy thua 2 trong [4096, 1 MiB], vd 4096)
+# Che do ack: ssd (docs/DESIGN-rep3.md muc 11). Can pool pack.wal (replica 3, crush rule class ssd);
+# lenh tao pool xem bao cao vong 3. Bucket chi dung ack: ssd khi khai bao "ack: ssd" ben duoi.
+wal:
+  pool: pack.wal
+  flush_bytes: 8388608         # flush khi mot blob co 8 MiB cho
+  flush_interval: 1s           # hoac khi du lieu cho lau nhat qua 1 s
+  max_pending_bytes: 268435456 # tran byte da ack chua flush moi gateway (256 MiB); vuot thi PUT cho roi 503
+  pending_wait: 5s
+  lock_ttl: 30s                # khoa RADOS tren object WAL, gia han moi ttl/3
+  recover_interval: 30s        # quet wal.* de khoi phuc WAL cua gateway da chet
 clock_skew: 15m
 buckets:
   - bucket: cam-45d
@@ -127,3 +137,28 @@ buckets:
     key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
     dedupe: check
     max_blob_mib: 64
+  # Giong clip-*-r3 nhung ack sau khi du lieu commit tren SSD (WAL), ghi xuong HDD sau (docs/DESIGN-rep3.md muc 11)
+  - bucket: clip-2s-ssd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+    ack: ssd
+  - bucket: clip-5s-ssd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+    ack: ssd
+  - bucket: clip-30s-ssd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{camera}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+    ack: ssd
