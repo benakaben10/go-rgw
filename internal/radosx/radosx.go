@@ -203,6 +203,13 @@ func (p *Pool) Append(ctx context.Context, oid string, data []byte) error {
 	return mapErr(p.conn.do(ctx, "append", func() error { return p.io.Append(oid, data) }))
 }
 
+// WriteAt ghi data vao object tai offset tuong minh (khong append; object chua co thi duoc tao,
+// phan truoc offset la byte 0). Tren pool EC can le thi offset va do dai phai can le; WAL va
+// flush ack=ssd chi dung tren pool replica.
+func (p *Pool) WriteAt(ctx context.Context, oid string, data []byte, off uint64) error {
+	return mapErr(p.conn.do(ctx, "write_at", func() error { return p.io.Write(oid, data, off) }))
+}
+
 // Read doc toi da len(buf) byte tu offset.
 func (p *Pool) Read(ctx context.Context, oid string, buf []byte, off uint64) (int, error) {
 	var n int
@@ -367,7 +374,9 @@ func (p *Pool) OmapList(ctx context.Context, oid, startAfter, prefix string, max
 }
 
 // LockExclusive lay hoac gia han (cung cookie) lock doc quyen co thoi han; lock dang bi
-// instance khac giu tra ErrBusy.
+// instance khac giu tra ErrBusy. Lock tren object chua ton tai se tao object rong. Luu y: gia han
+// khi lock da het han va chua ai lay se lay lai lock mot cach im lang; nguoi goi (WAL) tu theo
+// doi thoi han thue de khong tin lock sau khi no co the da het han.
 func (p *Pool) LockExclusive(ctx context.Context, oid, name, cookie, desc string, d time.Duration) error {
 	return mapErr(p.conn.do(ctx, "lock", func() error {
 		flags := lockMayRenew

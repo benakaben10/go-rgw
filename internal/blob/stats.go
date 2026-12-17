@@ -28,6 +28,17 @@ type Stats struct {
 	IndexConflicts               atomic.Uint64 // so lan OmapSetIf xung dot phai thu lai
 	RegisterNanos, RegisterCount atomic.Uint64 // register (camera/ngay) cua PUT
 
+	// Che do ack: ssd.
+	WALNanos, WALCount  atomic.Uint64 // thoi gian / so lan ghi WAL
+	FlushBytes, Flushes atomic.Uint64 // byte / so lan flush xuong blob HDD thanh cong
+	FlushNanos          atomic.Uint64
+	FlushErrors         atomic.Uint64 // lan ghi HDD loi (se thu lai)
+	WALPending          atomic.Int64  // byte da ack chua flush
+	Recovered           atomic.Uint64 // so WAL da khoi phuc
+	RecoveredBytes      atomic.Uint64
+	WALReads            atomic.Uint64 // GET phai doc tu WAL
+	Backpressure        atomic.Uint64 // PUT bi chan vi ap luc nguoc
+
 	ActiveLanes atomic.Int64  // so lan dang co lo trong Append
 	Spills      atomic.Uint64 // so object phai sang lan khac vi lan 0.. da day (lane_policy=pack)
 }
@@ -101,6 +112,19 @@ func (s *Stats) Register(reg prometheus.Registerer) {
 	cf("packgw_blob_index_conflicts_total", "So lan OmapSetIf xung dot phien ban phai thu lai.", count(&s.IndexConflicts), nil)
 	cf("packgw_put_register_seconds_total", "Tong thoi gian register camera/ngay cua PUT.", secs(&s.RegisterNanos), nil)
 	cf("packgw_put_register_count_total", "So lan register da do.", count(&s.RegisterCount), nil)
+	cf("packgw_wal_write_seconds_total", "Tong thoi gian ghi WAL (ack: ssd), gom ca lay khoa lan dau.", secs(&s.WALNanos), nil)
+	cf("packgw_wal_write_count_total", "So lan ghi WAL.", count(&s.WALCount), nil)
+	cf("packgw_wal_flush_bytes_total", "Byte da flush tu WAL xuong blob HDD.", count(&s.FlushBytes), nil)
+	cf("packgw_wal_flush_count_total", "So lan flush xuong blob HDD.", count(&s.Flushes), nil)
+	cf("packgw_wal_flush_seconds_total", "Tong thoi gian ghi HDD cua flush.", secs(&s.FlushNanos), nil)
+	cf("packgw_wal_flush_errors_total", "So lan ghi HDD cua flush bi loi (thu lai).", count(&s.FlushErrors), nil)
+	cf("packgw_wal_recovered_total", "So WAL da khoi phuc.", count(&s.Recovered), nil)
+	cf("packgw_wal_recovered_bytes_total", "Byte da khoi phuc tu WAL.", count(&s.RecoveredBytes), nil)
+	cf("packgw_wal_reads_total", "So GET phai doc tu WAL.", count(&s.WALReads), nil)
+	cf("packgw_wal_backpressure_total", "So PUT bi chan vi ap luc nguoc (qua max_pending_bytes).", count(&s.Backpressure), nil)
+	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "packgw_wal_pending_bytes", Help: "Byte da ack chua flush xuong HDD."},
+		func() float64 { return float64(s.WALPending.Load()) }))
 	reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "packgw_blob_lanes_active", Help: "So lan dang co lo trong Append."},
 		func() float64 { return float64(s.ActiveLanes.Load()) }))

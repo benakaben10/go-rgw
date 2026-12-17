@@ -26,6 +26,7 @@ type Config struct {
 	Limits     Limits        `yaml:"limits"`
 	Blob       BlobParams    `yaml:"blob"`
 	Expiry     Expiry        `yaml:"expiry"`
+	WAL        WAL           `yaml:"wal"`
 	ClockSkew  time.Duration `yaml:"clock_skew"`
 	Buckets    []Bucket      `yaml:"buckets"`
 }
@@ -71,6 +72,21 @@ type BlobParams struct {
 	DedupePeek time.Duration `yaml:"dedupe_peek"`
 }
 
+// WAL cau hinh che do ack: ssd (docs/DESIGN-rep3.md, "Che do ack tren SSD").
+type WAL struct {
+	// Pool: pool replica 3 tren SSD chua object WAL (vd pack.wal). Rong: khong bucket nao duoc ack: ssd.
+	Pool string `yaml:"pool"`
+	// FlushBytes / FlushInterval: ghi xuong blob HDD khi du byte hoac du lau, cai nao toi truoc.
+	FlushBytes    int           `yaml:"flush_bytes"`
+	FlushInterval time.Duration `yaml:"flush_interval"`
+	// MaxPendingBytes: tran byte da ack chua flush cua gateway; vuot thi PUT cho.
+	MaxPendingBytes int64 `yaml:"max_pending_bytes"`
+	// PendingWait: PUT cho toi da bay lau vi ap luc nguoc truoc khi tra 503 SlowDown.
+	PendingWait     time.Duration `yaml:"pending_wait"`
+	LockTTL         time.Duration `yaml:"lock_ttl"`
+	RecoverInterval time.Duration `yaml:"recover_interval"`
+}
+
 // Expiry cau hinh job het han.
 type Expiry struct {
 	Enabled           bool          `yaml:"enabled"`
@@ -94,6 +110,8 @@ type Bucket struct {
 	DataPool      string `yaml:"data_pool"`
 	KeyPattern    string `yaml:"key_pattern"`
 	Dedupe        string `yaml:"dedupe"` // check | trust
+	// Ack: hdd (mac dinh) tra loi client sau khi du lieu o blob HDD; ssd: sau khi commit WAL tren SSD (can muc wal).
+	Ack string `yaml:"ack"`
 	// MaxBlobMiB ghi de blob.max_blob cho bucket nay (0: dung gia tri chung, mac dinh 64 MiB).
 	MaxBlobMiB int       `yaml:"max_blob_mib"`
 	Cutover    time.Time `yaml:"cutover"`
@@ -118,6 +136,8 @@ func Load(path string) (*Config, error) {
 		Rados:  Rados{User: "packgw", IndexPool: "pack.index", MaxOps: 256, OpTimeout: 30 * time.Second, RWContexts: 16},
 		Blob:   BlobParams{BatchWait: 2 * time.Millisecond, BatchBytes: 1 << 20, MaxBlob: 64 << 20, Lanes: 4, LanePolicy: "pack"},
 		Expiry: Expiry{Enabled: true, LockTTL: 2 * time.Minute, DeleteConcurrency: 32},
+		WAL: WAL{FlushBytes: 8 << 20, FlushInterval: time.Second, MaxPendingBytes: 256 << 20, PendingWait: 5 * time.Second,
+			LockTTL: 30 * time.Second, RecoverInterval: 30 * time.Second},
 		RGW:    RGW{CacheTTL: 60 * time.Second, NegativeTTL: 10 * time.Second, Timeout: 5 * time.Second},
 		Limits: Limits{MaxObjectSize: 4 << 20, MaxInflightPuts: 256},
 	}
@@ -155,7 +175,28 @@ func (c *Config) validate() error {
 	if err := c.Blob.validate(); err != nil {
 		return err
 	}
-	return validateBuckets(c.Buckets)
+	if err := c.WAL.validate(); err != nil {
+		return err
+	}
+	return validateBuckets(c.Buckets, c.SSDPrereq())
+}
+
+func (w WAL) validate() error {
+	if w.FlushBytes <= 0 || w.FlushInterval <= 0 || w.MaxPendingBytes <= 0 || w.PendingWait <= 0 || w.LockTTL < time.Second || w.RecoverInterval <= 0 {
+		return errors.New("wal: flush_bytes, flush_interval, max_pending_bytes, pending_wait, recover_interval phai duong; lock_ttl >= 1s")
+	}
+	return nil
+}
+
+// SSDPrereq tra loi neu cau hinh chung khong cho phep bucket ack: ssd (nil: cho phep).
+func (c *Config) SSDPrereq() error {
+	switch {
+	case c.WAL.Pool == "":
+		return errors.New("can wal.pool")
+	case c.Blob.ReplicaAlign < 4096:
+		return errors.New("can blob.replica_align >= 4096")
+	}
+	return nil
 }
 
 func (b BlobParams) validate() error {
@@ -171,7 +212,9 @@ func (b BlobParams) validate() error {
 	return nil
 }
 
-func validateBuckets(bs []Bucket) error {
+// validateBuckets kiem tra rule bucket; ssdErr khac nil nghia la ack: ssd khong duoc phep (xem Config.SSDPrereq).
+// Khong the kiem "pool EC" o day (khong biet loai pool): Store.Put tu choi luc chay.
+func validateBuckets(bs []Bucket, ssdErr error) error {
 	seen := map[string]bool{}
 	for i := range bs {
 		b := &bs[i]
@@ -193,6 +236,15 @@ func validateBuckets(bs []Bucket) error {
 		if b.Dedupe != "check" && b.Dedupe != "trust" {
 			return fmt.Errorf("bucket %s: dedupe phai la check hoac trust", b.Name)
 		}
+		if b.Ack == "" {
+			b.Ack = "hdd"
+		}
+		if b.Ack != "hdd" && b.Ack != "ssd" {
+			return fmt.Errorf("bucket %s: ack phai la hdd hoac ssd", b.Name)
+		}
+		if b.Ack == "ssd" && ssdErr != nil {
+			return fmt.Errorf("bucket %s: ack: ssd %w", b.Name, ssdErr)
+		}
 		p, err := keyparse.Compile(b.KeyPattern)
 		if err != nil {
 			return fmt.Errorf("bucket %s: %w", b.Name, err)
@@ -205,8 +257,12 @@ func validateBuckets(bs []Bucket) error {
 
 // Buckets la tap rule bucket hien hanh, thay the nguyen khoi khi nap lai.
 type Buckets struct {
-	cur atomic.Pointer[map[string]*Bucket]
+	cur    atomic.Pointer[map[string]*Bucket]
+	ssdErr error // khac nil: ack: ssd bi cam (dat qua SetSSDPrereq truoc Watch)
 }
+
+// SetSSDPrereq dat dieu kien kiem ack: ssd khi nap lai rule (Config.SSDPrereq). Goi truoc Watch.
+func (b *Buckets) SetSSDPrereq(err error) { b.ssdErr = err }
 
 func NewBuckets(bs []Bucket) *Buckets {
 	b := &Buckets{}
@@ -263,7 +319,7 @@ func (b *Buckets) Watch(path string, every time.Duration, log *slog.Logger, stop
 			Buckets []Bucket `yaml:"buckets"`
 		}
 		if err := yaml.Unmarshal(raw, &c); err == nil {
-			err = validateBuckets(c.Buckets)
+			err = validateBuckets(c.Buckets, b.ssdErr)
 		}
 		if err != nil {
 			log.Error("cau hinh bucket moi khong hop le, giu rule cu", "err", err)

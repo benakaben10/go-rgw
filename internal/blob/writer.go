@@ -53,6 +53,8 @@ type Params struct {
 	PackSpillBytes int
 	// ReplicaAlign > 0: can le lo tren pool khong yeu cau can le (replica); pool EC giu can le cua pool.
 	ReplicaAlign uint64
+	// WAL: tham so che do ack: ssd (chi dung boi WriteSSD).
+	WAL WALParams
 }
 
 const (
@@ -85,6 +87,7 @@ func (p *Params) defaults() {
 	if p.PackSpillBytes <= 0 {
 		p.PackSpillBytes = p.BatchBytes
 	}
+	p.WAL.defaults()
 }
 
 // ErrClosed: writer da dung; Manager tao writer moi va gui lai.
@@ -94,9 +97,10 @@ var ErrClosed = errors.New("blob: writer da dung")
 type Hook func(point string)
 
 type writeReq struct {
-	rec  *Record
-	t0   time.Time // luc goi Write, de do thoi gian cho trong hang lan
-	resp chan writeResp
+	rec      *Record
+	reserved int64     // byte da giu o gate (ack: ssd); writer tra lai khi lo loi, flusher tra khi da flush
+	t0       time.Time // luc goi Write, de do thoi gian cho trong hang lan
+	resp     chan writeResp
 }
 
 type writeResp struct {
@@ -110,6 +114,9 @@ type writer struct {
 	align                    uint64
 	p                        Params
 	store                    Appender
+	m                        *Manager
+	ssd                      *ssdTarget // nil: ack hdd
+	fl                       *flusher   // flusher cua blob dang mo (ack ssd)
 	man                      SeqRecorder
 	hook                     Hook
 	st                       *Stats
@@ -127,11 +134,24 @@ type writer struct {
 
 func (w *writer) write(ctx context.Context, rec *Record, t0 time.Time) (Location, error) {
 	r := writeReq{rec: rec, t0: t0, resp: make(chan writeResp, 1)}
+	if w.ssd != nil {
+		n := int64(rec.EncodedLen())
+		blocked, err := w.m.gate.acquire(ctx, n, w.p.WAL.PendingWait)
+		if blocked {
+			w.st.Backpressure.Add(1)
+		}
+		if err != nil {
+			return Location{}, err
+		}
+		r.reserved = n
+	}
 	select {
 	case w.ch <- r:
 	case <-w.stopped:
+		w.m.gate.release(r.reserved)
 		return Location{}, ErrClosed
 	case <-ctx.Done():
+		w.m.gate.release(r.reserved)
 		return Location{}, ctx.Err()
 	}
 	select {
@@ -146,6 +166,7 @@ func (w *writer) write(ctx context.Context, rec *Record, t0 time.Time) (Location
 func (w *writer) run(windowEnd time.Time, onExit func(nextSeq uint32)) {
 	defer func() {
 		w.flushManifest()
+		w.sealFlusher()
 		close(w.stopped)
 		next := w.seq
 		if w.registered || w.size > 0 {
@@ -197,14 +218,23 @@ func (w *writer) run(windowEnd time.Time, onExit func(nextSeq uint32)) {
 	}
 }
 
+func (w *writer) sealFlusher() {
+	if w.fl != nil {
+		w.fl.seal()
+		w.fl = nil
+	}
+}
+
 func (w *writer) fail(batch []writeReq, err error) {
 	for _, r := range batch {
+		w.m.gate.release(r.reserved)
 		r.resp <- writeResp{err: err}
 	}
 }
 
 // roll dong blob hien tai; lan append sau vao blob seq+1, sau khi seq moi da vao manifest.
 func (w *writer) roll() {
+	w.sealFlusher()
 	w.seq++
 	w.size = 0
 	w.registered = false
@@ -212,7 +242,13 @@ func (w *writer) roll() {
 
 func (w *writer) flush(batch []writeReq, encoded int) {
 	buf, class := getBuf(PaddedLen(uint64(encoded), w.align))
-	defer putBuf(buf, class) // buf chi con duoc dung toi khi Append tra ve (go-ceph chep dong bo)
+	buf0, handed := buf, false
+	// buf chi con duoc dung toi khi Append tra ve (go-ceph chep dong bo); ack ssd thi flusher giu toi khi flush.
+	defer func() {
+		if !handed {
+			putBuf(buf0, class)
+		}
+	}()
 	offs := make([]int, len(batch))
 	var dataBytes uint64
 	for i, r := range batch {
@@ -229,9 +265,19 @@ func (w *writer) flush(batch []writeReq, encoded int) {
 	ctx, cancel := context.WithTimeout(context.Background(), w.p.OpTimeout)
 	defer cancel()
 	if !w.registered {
-		if st, ok := w.store.(Statter); ok && w.size == 0 {
+		var st Statter
+		if w.ssd != nil {
+			st, _ = w.ssd.hdd.(Statter)
+		} else {
+			st, _ = w.store.(Statter)
+		}
+		if st != nil && w.size == 0 {
 			for i := 0; ; i++ {
-				ex, err := st.Exists(ctx, Name(w.bucket, w.window, w.instance, w.seq))
+				oid := Name(w.bucket, w.window, w.instance, w.seq)
+				ex, err := st.Exists(ctx, oid)
+				if err == nil && !ex && w.ssd != nil { // WAL con sot lai tu lan chay truoc cung ID: nguoi khoi phuc phai xu ly truoc
+					ex, err = w.ssd.wal.Exists(ctx, WALName(oid))
+				}
 				if err != nil {
 					w.fail(batch, err)
 					return
@@ -261,11 +307,40 @@ func (w *writer) flush(batch []writeReq, encoded int) {
 		w.st.QueueNanos.Add(uint64(tAppend.Sub(r.t0)))
 	}
 	w.st.QueueCount.Add(uint64(len(batch)))
-	w.st.ActiveLanes.Add(1)
-	err := w.store.Append(ctx, Name(w.bucket, w.window, w.instance, w.seq), buf)
-	w.st.ActiveLanes.Add(-1)
-	w.st.AppendNanos.Add(uint64(time.Since(tAppend)))
-	w.st.AppendCount.Add(1)
+	var err error
+	if w.ssd != nil {
+		if w.fl == nil {
+			w.fl, err = w.m.newFlusher(ctx, Name(w.bucket, w.window, w.instance, w.seq), w.ssd)
+		}
+		if err == nil {
+			w.st.ActiveLanes.Add(1)
+			err = w.ssd.wal.WriteAt(ctx, w.fl.walOid, buf, w.size)
+			w.st.ActiveLanes.Add(-1)
+			w.st.WALNanos.Add(uint64(time.Since(tAppend)))
+			w.st.WALCount.Add(1)
+			// Chi ack khi chac khoa con thue: sau khi het han, nguoi khoi phuc co the da doc va xoa WAL.
+			if err == nil && !w.fl.lease.valid() {
+				err = ErrLeaseLost
+			}
+			if err == nil {
+				var res int64
+				for _, r := range batch {
+					res += r.reserved
+				}
+				w.fl.add(buf, class, w.size, res)
+				handed = true
+				for i := range batch {
+					batch[i].reserved = 0 // flusher tra ngan sach
+				}
+			}
+		}
+	} else {
+		w.st.ActiveLanes.Add(1)
+		err = w.store.Append(ctx, Name(w.bucket, w.window, w.instance, w.seq), buf)
+		w.st.ActiveLanes.Add(-1)
+		w.st.AppendNanos.Add(uint64(time.Since(tAppend)))
+		w.st.AppendCount.Add(1)
+	}
 	if err != nil {
 		// Trang thai blob khong chac (co the da ghi mot phan): bo blob nay, sang seq moi,
 		// de offset trong bo nho khong bao gio lech voi object that.
@@ -275,6 +350,9 @@ func (w *writer) flush(batch []writeReq, encoded int) {
 	}
 	if w.hook != nil {
 		w.hook("blob.after_append")
+		if w.ssd != nil {
+			w.hook("blob.after_wal")
+		}
 	}
 	w.st.Appends.Add(1)
 	w.st.Objects.Add(uint64(len(batch)))
@@ -316,15 +394,19 @@ type Manager struct {
 	// BucketMaxBlob ghi de Params.MaxBlob cho tung bucket (0 hoac khong co: dung Params.MaxBlob).
 	BucketMaxBlob map[string]uint64
 
-	mu      sync.Mutex
-	closed  bool
-	quit    chan struct{}
-	wg      sync.WaitGroup
-	writers map[string]*writer
-	nextSeq map[string]uint32 // giu seq ke tiep sau khi writer dung, de khong ghi lai blob cu
-	rr      atomic.Uint64
-	load    sync.Map // bucket -> []laneLoad: tai dang cho tren tung lan
-	stats   Stats
+	mu       sync.Mutex
+	closed   bool
+	quit     chan struct{}
+	wg       sync.WaitGroup
+	writers  map[string]*writer
+	nextSeq  map[string]uint32 // giu seq ke tiep sau khi writer dung, de khong ghi lai blob cu
+	gate     *gate
+	fmu      sync.Mutex
+	flushers map[*flusher]struct{}
+	flushWG  sync.WaitGroup
+	rr       atomic.Uint64
+	load     sync.Map // bucket -> []laneLoad: tai dang cho tren tung lan
+	stats    Stats
 }
 
 // Stats tra cac bo dem cua duong ghi.
@@ -394,6 +476,16 @@ func LaneID(instance string, lane int) string { return fmt.Sprintf("%s-l%d", ins
 
 // Write ghi rec vao blob dang mo cua (bucket, cua so) tren pool store voi can le align.
 func (m *Manager) Write(ctx context.Context, store Appender, align uint64, bucket, window string, windowEnd time.Time, rec *Record) (Location, error) {
+	return m.write(ctx, store, nil, align, bucket, window, windowEnd, rec)
+}
+
+// WriteSSD nhu Write nhung cho bucket ack: ssd: lo duoc ghi vao WAL tren wal (tai dung offset trong
+// blob), tra ve sau khi WAL commit; flusher ghi xuong hdd sau. Can le toi thieu 4096 (replica_align).
+func (m *Manager) WriteSSD(ctx context.Context, hdd OffsetWriter, wal WALStore, align uint64, bucket, window string, windowEnd time.Time, rec *Record) (Location, error) {
+	return m.write(ctx, nil, &ssdTarget{hdd: hdd, wal: wal}, align, bucket, window, windowEnd, rec)
+}
+
+func (m *Manager) write(ctx context.Context, store Appender, ssd *ssdTarget, align uint64, bucket, window string, windowEnd time.Time, rec *Record) (Location, error) {
 	m.mu.Lock()
 	m.init()
 	lanes := m.Params.Lanes
@@ -401,12 +493,15 @@ func (m *Manager) Write(ctx context.Context, store Appender, align uint64, bucke
 		align = m.Params.ReplicaAlign // pool replica: lo tiep theo bat dau o bien block
 	}
 	m.mu.Unlock()
+	if ssd != nil && align < 4096 {
+		return Location{}, ErrNoWAL
+	}
 	size := int64(rec.EncodedLen())
 	lane, pending := m.pickLane(bucket, lanes, size)
 	defer func() { pending.n.Add(-1); pending.bytes.Add(-size) }()
 	t0 := time.Now()
 	for attempt := 0; attempt < 3; attempt++ {
-		w := m.get(store, align, bucket, window, windowEnd, lane)
+		w := m.get(store, ssd, align, bucket, window, windowEnd, lane)
 		if w == nil {
 			return Location{}, ErrClosed
 		}
@@ -419,8 +514,11 @@ func (m *Manager) Write(ctx context.Context, store Appender, align uint64, bucke
 	return Location{}, ErrClosed
 }
 
-func (m *Manager) get(store Appender, align uint64, bucket, window string, windowEnd time.Time, lane int) *writer {
+func (m *Manager) get(store Appender, ssd *ssdTarget, align uint64, bucket, window string, windowEnd time.Time, lane int) *writer {
 	k := fmt.Sprintf("%s|%s|%d", bucket, window, lane)
+	if ssd != nil {
+		k += "|ssd" // doi ack cua bucket khi dang chay: writer cu tu het han, khong lan che do
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.init()
@@ -436,7 +534,7 @@ func (m *Manager) get(store Appender, align uint64, bucket, window string, windo
 	}
 	w := &writer{
 		bucket: bucket, window: window, instance: LaneID(m.Instance, lane), align: align, p: p,
-		store: store, man: m.Seqs, hook: m.Hook, st: &m.stats, ch: make(chan writeReq), stopped: make(chan struct{}),
+		store: store, ssd: ssd, m: m, man: m.Seqs, hook: m.Hook, st: &m.stats, ch: make(chan writeReq), stopped: make(chan struct{}),
 		quit: m.quit, seq: m.nextSeq[k],
 	}
 	m.writers[k] = w
@@ -458,6 +556,7 @@ func (m *Manager) init() {
 		m.writers, m.nextSeq = map[string]*writer{}, map[string]uint32{}
 		m.quit = make(chan struct{})
 		m.Params.defaults()
+		m.gate = newGate(m.Params.WAL.MaxPending)
 	}
 }
 
@@ -472,4 +571,41 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	m.wg.Wait()
+	// Moi writer da seal flusher cua no: cho flush het va xoa WAL; qua han thi de lai cho khoi phuc.
+	done := make(chan struct{})
+	go func() { m.flushWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(m.Params.WAL.CloseTimeout):
+		m.fmu.Lock()
+		for f := range m.flushers {
+			select {
+			case <-f.abort:
+			default:
+				close(f.abort)
+			}
+		}
+		m.fmu.Unlock()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second): // ghi HDD ket cung: bo, WAL con lai cho khoi phuc
+		}
+	}
 }
+
+// PendingAge tra tuoi cua du lieu da ack lau nhat chua flush (0: khong co).
+func (m *Manager) PendingAge() time.Duration {
+	m.fmu.Lock()
+	defer m.fmu.Unlock()
+	var oldest time.Duration
+	now := time.Now()
+	for f := range m.flushers {
+		if a := f.oldestAge(now); a > oldest {
+			oldest = a
+		}
+	}
+	return oldest
+}
+
+// PendingBytes tra tong byte da ack chua flush xuong HDD.
+func (m *Manager) PendingBytes() int64 { return m.stats.WALPending.Load() }
