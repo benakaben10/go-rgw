@@ -1,0 +1,2 @@
+{"tag": "sus-gw-W5-50", "instances": 3, "requests": {"put:200": 8322}, "rados_ops": {"alignment:ok": 3, "append:ok": 2942, "omap_get:error": 1013, "omap_get:ok": 7430, "omap_set:ok": 3222, "omap_set_if:error": 121, "omap_set_if:ok": 8322, "stat:error": 313}, "put_503": 0, "hwm_mib": []}
+{"tag": "sus-gw-W5-80", "instances": 3, "requests": {"put:200": 13315}, "rados_ops": {"alignment:ok": 3, "append:ok": 4147, "omap_get:error": 1028, "omap_get:ok": 12933, "omap_set:ok": 3660, "omap_set_if:error": 646, "omap_set_if:ok": 13315, "stat:error": 509}, "put_503": 0, "hwm_mib": []}

@@ -1,0 +1,2 @@
+{"tag": "t1-S3-W2-x", "noisy": 0, "load_start": 5.17, "gate_wait_s": 70, "load_end": 31.82, "load_max": 31.82, "load_mean": 23.41769230769231, "host_busy_cores": 14.72, "my_cores": 3.66, "ext_cores": 11.05, "retry": 1}
+{"tag": "t1-S3-W2-x-retry", "noisy": 0, "load_start": 5.95, "gate_wait_s": 221, "load_end": 34.55, "load_max": 34.55, "load_mean": 24.808461538461536, "host_busy_cores": 11.33, "my_cores": 4.47, "ext_cores": 6.86, "retry": 1}

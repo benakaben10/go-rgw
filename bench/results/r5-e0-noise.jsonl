@@ -1,0 +1,1 @@
+{"tag": "e0-S3-W30-x", "noisy": 0, "load_start": 2.91, "gate_wait_s": 0, "load_end": 16.64, "load_max": 16.64, "load_mean": 11.643076923076924, "host_busy_cores": 5.47, "my_cores": 3.4, "ext_cores": 2.07, "retry": 0}

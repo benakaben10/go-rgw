@@ -1,0 +1,58 @@
+[21:53:23] ######## part3 l1b
+noscrub is set
+nodeep-scrub is set
+[21:53:25] ######## l1b
+[21:53:26] ######## buoc lc
+[21:53:26] == L1b-RGW-W2-r1 (rgw W2 L1 3 GiB), may con 73G
+[21:53:26] may con 73G < 76G: xoa du lieu do + thu hoi dia truoc
+[21:53:55] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[21:53:55] may con 73G < 999G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 17 vung, 59.9 GiB
+2026-12-19T21:54:00.681+0000 779d3cf91740 -1 Falling back to public interface
+2026-12-19T21:54:10.165+0000 779d3cf91740 -1 osd.0 5650 log_to_monitors true
+osd.0: 0 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 18 vung, 59.9 GiB
+2026-12-19T21:54:18.723+0000 740529487740 -1 Falling back to public interface
+2026-12-19T21:54:31.650+0000 740529487740 -1 osd.1 5657 log_to_monitors true
+osd.1: 0 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 16 vung, 59.9 GiB
+2026-12-19T21:54:39.675+0000 7fa450843740 -1 Falling back to public interface
+2026-12-19T21:54:49.299+0000 7fa450843740 -1 osd.2 5661 log_to_monitors true
+osd.2: 0 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 18 vung, 59.9 GiB
+2026-12-19T21:54:56.854+0000 701566c06740 -1 Falling back to public interface
+2026-12-19T21:55:08.154+0000 701566c06740 -1 osd.3 5665 log_to_monitors true
+osd.3: 0 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 14 vung, 59.9 GiB
+2026-12-19T21:55:16.671+0000 766369c17740 -1 Falling back to public interface
+2026-12-19T21:55:28.251+0000 766369c17740 -1 osd.4 5669 log_to_monitors true
+osd.4: 0 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 18 vung, 59.9 GiB
+2026-12-19T21:55:36.727+0000 72abad35c740 -1 Falling back to public interface
+2026-12-19T21:55:49.503+0000 72abad35c740 -1 osd.5 5673 log_to_monitors true
+osd.5: 0 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 8s), 9 in (since 42h)
+    pgs:     306 active+clean
+/dev/vda1       387G  314G   73G  82% /
+[21:56:19] HDD ranh sau 20 s
+/dev/vda1       387G  314G   73G  82% /
+[21:58:39] cong nhieu L1b-RGW-W2-r1: load1=5.72 cho 140s noisy=0
+{"label":"lcwrite-L1b-RGW-W2-r1","mode":"put","bucket":"rgw-lcx-2s-r3","size":200000,"concurrency":256,"seconds":62.31930625,"ok":14050,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":225.45180370970513,"mb_per_s":52.67006286675407,"p50_ms":3
+[21:59:53] HDD ranh sau 10 s
+[22:00:13] pool rgw.data.rep3: 0 -> 9933385728 byte; raw HDD 415727616 -> 10447187968
+[22:02:34] cong nhieu L1b-RGW-W2-r1-del: load1=5.58 cho 111s noisy=0
+[22:02:35] health: HEALTH_WARN mon is allowing insecure global_id reclaim; mon a is low on available space; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[22:02:36] host free: 64G
+[22:02:36] ABORT: host free < 65G
+noscrub is unset
+nodeep-scrub is unset
+ABORT: disk

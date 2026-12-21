@@ -1,0 +1,1 @@
+{"label":"fp0m4-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":61.051425291,"ok":21735,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":356.0113444755908,"mb_per_s":83.12860529970554,"p50_ms":105.649,"p90_ms":445.191,"p95_ms":561.273,"p99_ms":906.626,"p999_ms":1112.52,"max_ms":1388.035}

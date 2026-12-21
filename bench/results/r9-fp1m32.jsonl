@@ -1,0 +1,1 @@
+{"label":"fp1m32-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.581156052,"ok":19411,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":320.4131658256656,"mb_per_s":74.850085084342,"p50_ms":49.613,"p90_ms":512.048,"p95_ms":639.705,"p99_ms":861.104,"p999_ms":1352.748,"max_ms":1549.307}

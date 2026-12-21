@@ -1,0 +1,1 @@
+{"tag": "sm500-S3-W2-x", "instances": 3, "requests": {"put:200": 27758}, "rados_ops": {"alignment:ok": 3, "lock:busy": 704, "lock:ok": 940, "omap_get:error": 1039, "omap_get:ok": 28216, "omap_set:ok": 3776, "omap_set_if:error": 1497, "omap_set_if:ok": 27758, "remove:ok": 370, "stat:error": 3, "stat:ok": 704, "write_at:ok": 28988}, "put_503": 0, "hwm_mib": []}

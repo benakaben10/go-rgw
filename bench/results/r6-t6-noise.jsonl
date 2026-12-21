@@ -1,0 +1,1 @@
+{"tag": "t6-S3-W2-x", "noisy": 0, "load_start": 4.51, "gate_wait_s": 30, "load_end": 18.91, "load_max": 18.91, "load_mean": 13.277692307692309, "host_busy_cores": 7.58, "my_cores": 4.47, "ext_cores": 3.11, "retry": 0}

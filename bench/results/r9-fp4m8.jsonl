@@ -1,0 +1,1 @@
+{"label":"fp4m8-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.165618359,"ok":25680,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":426.8218411181442,"mb_per_s":99.67555704682489,"p50_ms":39.107,"p90_ms":447.598,"p95_ms":566.883,"p99_ms":789.715,"p999_ms":946.968,"max_ms":1044.699}

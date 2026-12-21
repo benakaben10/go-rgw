@@ -1,0 +1,1 @@
+{"tag": "sm4k-mp512-S3-W2-x", "instances": 3, "requests": {"put:200": 31758}, "rados_ops": {"alignment:ok": 3, "lock:busy": 814, "lock:ok": 1157, "omap_get:error": 1030, "omap_get:ok": 32400, "omap_set:ok": 3827, "omap_set_if:error": 1672, "omap_set_if:ok": 31758, "remove:ok": 426, "stat:error": 5, "stat:ok": 814, "write_at:ok": 33019}, "put_503": 0, "hwm_mib": []}

@@ -1,0 +1,2 @@
+{"tag": "cal-gw-W2-r1", "instances": 3, "requests": {"put:200": 14423}, "rados_ops": {"alignment:ok": 3, "append:ok": 1351, "omap_get:error": 1012, "omap_get:ok": 13611, "omap_set:ok": 3435, "omap_set_if:error": 200, "omap_set_if:ok": 14423, "stat:error": 227}, "put_503": 0, "hwm_mib": []}
+{"tag": "cal-gw-W5-r1", "instances": 3, "requests": {"put:200": 7446}, "rados_ops": {"alignment:ok": 3, "append:ok": 970, "omap_get:error": 1017, "omap_get:ok": 6548, "omap_set:ok": 3257, "omap_set_if:error": 119, "omap_set_if:ok": 7446, "stat:error": 322}, "put_503": 0, "hwm_mib": []}

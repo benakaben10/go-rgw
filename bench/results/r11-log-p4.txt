@@ -1,0 +1,222 @@
+noscrub is set
+nodeep-scrub is set
+[01:28:10] ######## p4
+[01:28:10] O p4-SC-W2-80: may con 65G truoc o
+[01:28:11] ######## buoc cell
+[01:29:12] cong nhieu p4-SC-W2-80: load1=4.31 cho 61s noisy=0
+[01:29:14] health: HEALTH_WARN mon is allowing insecure global_id reclaim; mon a is low on available space; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[01:29:15] host free: 65G
+[01:29:17] == p4-SC-W2-80: body p4-SC-W2-80 gw W2 -c 256 -d 120s -rate 149.96 -interval 30s
+{"label":"p4-SC-W2-80","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":256,"seconds":120.010284843,"ok":17996,"errors":0,"errors_503":0,"max_size":267000,"rate":149.96,"ops_per_s":149.95381457133237,"mb_per_s":35.03054018661646,"p50_ms":11.72,"p90_ms":14.146,"p95_ms":15.053,"p99_ms":18.136,"p999_ms":31.331,"max_ms":99.044}
+[01:31:17] -- nghi 30s
+{"tag": "p4-SC-W2-80", "hdd_w_bytes": 12863311872, "hdd_w_ios": 54627, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 14185435136, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 113987584, "write_big": 5952, "write_small": 0, "txc_commit_ms_avg": 153.04434664131352, "op_w_ms_avg": 181.6481999405555, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 143.1, "osdperf_commit_ms_p95": 167, "osdperf_commit_ms_max": 198, "run_s": 115.6, "hdd_util_avg": 68.2, "hdd_util_max": 74.4, "per_min": [{"util": 68.7, "w_mbs": 106.6, "s": 61}, {"util": 67.7, "w_mbs": 107.1, "s": 55}], "iocost_busy_avg": 19.9, "iocost_busy_max": 22.6, "iocost_busy_per_min": [19.2, 20.6]}
+{"tag": "p4-SC-W2-80", "instances": 3, "requests": {"put:200": 17996}, "rados_ops": {"alignment:ok": 3, "lock:busy": 198, "lock:ok": 424, "omap_get:error": 1000, "omap_get:ok": 17001, "omap_set:ok": 3321, "omap_set_if:error": 5, "omap_set_if:ok": 17996, "remove:ok": 252, "stat:error": 3, "stat:ok": 
+[01:31:52] flush not p4-SC-W2-80: 2 0 13 (giay, pending byte con, so object wal.*)
+{"tag": "p4-SC-W2-80", "noisy": 0, "load_start": 4.31, "gate_wait_s": 61, "load_end": 15.16, "load_max": 18.04, "load_mean": 15.243599999999999, "host_busy_cores": 6.85, "my_cores": 3.59, "ext_cores": 3.26, "retry": 0}
+[01:32:37] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[01:32:37] may con 53G < 999G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 25 vung, 59.9 GiB
+2026-12-20T01:32:44.284+0000 729d6590a740 -1 Falling back to public interface
+2026-12-20T01:32:53.237+0000 729d6590a740 -1 osd.0 6632 log_to_monitors true
+osd.0: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 25 vung, 59.9 GiB
+2026-12-20T01:33:01.771+0000 76a107c6c740 -1 Falling back to public interface
+2026-12-20T01:33:10.183+0000 76a107c6c740 -1 osd.1 6636 log_to_monitors true
+osd.1: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 22 vung, 59.9 GiB
+2026-12-20T01:33:18.280+0000 76746fe09740 -1 Falling back to public interface
+2026-12-20T01:33:25.497+0000 76746fe09740 -1 osd.2 6640 log_to_monitors true
+osd.2: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 18 vung, 59.9 GiB
+2026-12-20T01:33:34.116+0000 7b1c38b67740 -1 Falling back to public interface
+2026-12-20T01:33:42.087+0000 7b1c38b67740 -1 osd.3 6644 log_to_monitors true
+osd.3: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 24 vung, 59.9 GiB
+2026-12-20T01:33:47.723+0000 7b7f9b6a6740 -1 Falling back to public interface
+2026-12-20T01:33:54.439+0000 7b7f9b6a6740 -1 osd.4 6647 log_to_monitors true
+osd.4: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 22 vung, 59.9 GiB
+2026-12-20T01:34:00.836+0000 79ff65008740 -1 Falling back to public interface
+2026-12-20T01:34:08.681+0000 79ff65008740 -1 osd.5 6650 log_to_monitors true
+osd.5: 2 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 8s), 9 in (since 45h)
+    pgs:     306 active+clean
+/dev/vda1       387G  323G   65G  84% /
+[01:34:28] HDD ranh sau 10 s
+/dev/vda1       387G  323G   65G  84% /
+[01:34:28] xong: cell
+[01:34:28] O p4-SC-W2-80 xong: may con 65G; thap nhat 53G (400 s qua)
+[01:34:28] sau thu hoi: may con 65G
+[01:34:28] O p4-RGW-W2-80: may con 65G truoc o
+[01:34:29] ######## buoc cell
+[01:35:29] cong nhieu p4-RGW-W2-80: load1=3.69 cho 60s noisy=0
+[01:35:31] health: HEALTH_WARN mon is allowing insecure global_id reclaim; mon a is low on available space; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[01:35:31] host free: 65G
+[01:35:33] == p4-RGW-W2-80: body p4-RGW-W2-80 rgw W2 -c 256 -d 120s -rate 149.96 -interval 30s
+{"label":"p4-RGW-W2-80","mode":"put","bucket":"rgw-obj-w2-r3","size":200000,"concurrency":256,"seconds":120.149798398,"ok":17996,"errors":0,"errors_503":0,"max_size":267000,"rate":149.96,"ops_per_s":149.77969368194596,"mb_per_s":34.95284196057299,"p50_ms":196.651,"p90_ms":251.04,"p95_ms":269.444,"p99_ms":303.245,"p999_ms":338.376,"max_ms":367.101,"endpoint_ops":[6047,5973,5976]}
+[01:37:34] -- nghi 30s
+{"tag": "p4-RGW-W2-80", "hdd_w_bytes": 12921401344, "hdd_w_ios": 92121, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 849899520, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 180719616, "write_big": 53988, "write_small": 53979, "txc_commit_ms_avg": 163.80476331249886, "op_w_ms_avg": 191.82486189918802, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 153.5, "osdperf_commit_ms_p95": 175, "osdperf_commit_ms_max": 181, "run_s": 115.7, "hdd_util_avg": 97.6, "hdd_util_max": 98.3, "per_min": [{"util": 97.3, "w_mbs": 107.3, "s": 61}, {"util": 98.0, "w_mbs": 107.6, "s": 55}], "iocost_busy_avg": 31.8, "iocost_busy_max": 34.4, "iocost_busy_per_min": [31.3, 32.2]}
+{"tag": "p4-RGW-W2-80", "noisy": 0, "load_start": 3.69, "gate_wait_s": 60, "load_end": 21.83, "load_max": 21.83, "load_mean": 15.388399999999999, "host_busy_cores": 7.02, "my_cores": 3.68, "ext_cores": 3.34, "retry": 0}
+[01:39:17] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[01:39:17] may con 52G < 999G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 26 vung, 59.9 GiB
+2026-12-20T01:39:25.318+0000 7eabb4111740 -1 Falling back to public interface
+2026-12-20T01:39:32.512+0000 7eabb4111740 -1 osd.0 6655 log_to_monitors true
+osd.0: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 23 vung, 59.9 GiB
+2026-12-20T01:39:40.333+0000 72b60f76a740 -1 Falling back to public interface
+2026-12-20T01:39:47.782+0000 72b60f76a740 -1 osd.1 6659 log_to_monitors true
+osd.1: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 24 vung, 59.9 GiB
+2026-12-20T01:39:56.838+0000 7e044b70c740 -1 Falling back to public interface
+2026-12-20T01:40:02.796+0000 7e044b70c740 -1 osd.2 6663 log_to_monitors true
+osd.2: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 20 vung, 59.9 GiB
+2026-12-20T01:40:11.356+0000 7226873d8740 -1 Falling back to public interface
+2026-12-20T01:40:16.509+0000 7226873d8740 -1 osd.3 6667 log_to_monitors true
+osd.3: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 23 vung, 59.9 GiB
+2026-12-20T01:40:25.603+0000 7df1bb91b740 -1 Falling back to public interface
+2026-12-20T01:40:30.820+0000 7df1bb91b740 -1 osd.4 6671 log_to_monitors true
+osd.4: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 20 vung, 59.9 GiB
+2026-12-20T01:40:39.859+0000 7176df429740 -1 Falling back to public interface
+2026-12-20T01:40:45.387+0000 7176df429740 -1 osd.5 6675 log_to_monitors true
+osd.5: 2 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 9s), 9 in (since 45h)
+    pgs:     306 active+clean
+/dev/vda1       387G  323G   64G  84% /
+[01:41:05] HDD ranh sau 10 s
+/dev/vda1       387G  323G   64G  84% /
+[01:41:05] xong: cell
+[01:41:05] O p4-RGW-W2-80 xong: may con 64G; thap nhat 52G (400 s qua)
+[01:41:05] sau thu hoi: may con 64G
+[01:41:05] O p4-SC-WMIX-80: may con 64G truoc o
+[01:41:06] ######## buoc cell
+[01:42:06] cong nhieu p4-SC-WMIX-80: load1=3.77 cho 60s noisy=0
+[01:42:09] health: HEALTH_WARN mon is allowing insecure global_id reclaim; mon a is low on available space; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[01:42:10] host free: 64G
+[01:42:12] == p4-SC-WMIX-80: body p4-SC-WMIX-80 gw WMIX -c 256 -d 120s -rate 83.56 -interval 30s
+{"label":"p4-SC-WMIX-80","mode":"put","bucket":"mix","size":0,"concurrency":256,"seconds":120.010424545,"ok":10028,"errors":0,"errors_503":0,"rate":83.56,"ops_per_s":83.55940775994694,"mb_per_s":40.680738490091464,"p50_ms":14.339,"p90_ms":21.854,"p95_ms":33.537,"p99_ms":66.123,"p999_ms":75.218,"max_ms":94.096,"classes":[{"bucket":"obj-w2-ssd","min_size":200000,"max_size":267000,"weight":15,"ok":6
+[01:44:12] -- nghi 30s
+{"tag": "p4-SC-WMIX-80", "hdd_w_bytes": 14843650048, "hdd_w_ios": 57244, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 15670784000, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 112807936, "write_big": 5883, "write_small": 0, "txc_commit_ms_avg": 169.97467472705898, "op_w_ms_avg": 223.543317053293, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 154.8, "osdperf_commit_ms_p95": 195, "osdperf_commit_ms_max": 271, "run_s": 115.5, "hdd_util_avg": 68.1, "hdd_util_max": 75.7, "per_min": [{"util": 68.7, "w_mbs": 125.5, "s": 60}, {"util": 67.4, "w_mbs": 121.3, "s": 55}], "iocost_busy_avg": 19.9, "iocost_busy_max": 22.8, "iocost_busy_per_min": [19.6, 20.2]}
+{"tag": "p4-SC-WMIX-80", "instances": 3, "requests": {"put:200": 10028}, "rados_ops": {"alignment:ok": 3, "lock:busy": 210, "lock:ok": 412, "omap_get:error": 2299, "omap_get:ok": 7729, "omap_set:ok": 5359, "omap_set_if:ok": 10028, "remove:ok": 305, "stat:ok": 210, "write_at:ok": 11989}, "put_503": 0
+[01:44:47] flush not p4-SC-WMIX-80: 2 0 14 (giay, pending byte con, so object wal.*)
+{"tag": "p4-SC-WMIX-80", "noisy": 0, "load_start": 3.77, "gate_wait_s": 60, "load_end": 14.54, "load_max": 15.52, "load_mean": 11.8652, "host_busy_cores": 6.45, "my_cores": 3.21, "ext_cores": 3.25, "retry": 0}
+[01:45:37] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[01:45:37] may con 50G < 999G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 26 vung, 59.9 GiB
+2026-12-20T01:45:45.543+0000 76489fdd4740 -1 Falling back to public interface
+2026-12-20T01:45:56.233+0000 76489fdd4740 -1 osd.0 6680 log_to_monitors true
+osd.0: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 25 vung, 59.9 GiB
+2026-12-20T01:46:01.883+0000 77607ee04740 -1 Falling back to public interface
+2026-12-20T01:46:09.073+0000 77607ee04740 -1 osd.1 6683 log_to_monitors true
+osd.1: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 25 vung, 59.9 GiB
+2026-12-20T01:46:17.925+0000 78bdab8b2740 -1 Falling back to public interface
+2026-12-20T01:46:25.764+0000 78bdab8b2740 -1 osd.2 6687 log_to_monitors true
+osd.2: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 18 vung, 59.9 GiB
+2026-12-20T01:46:34.539+0000 79a36c598740 -1 Falling back to public interface
+2026-12-20T01:46:42.383+0000 79a36c598740 -1 osd.3 6691 log_to_monitors true
+osd.3: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 26 vung, 59.9 GiB
+2026-12-20T01:46:48.765+0000 717b48d2c740 -1 Falling back to public interface
+2026-12-20T01:46:56.115+0000 717b48d2c740 -1 osd.4 6694 log_to_monitors true
+osd.4: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 21 vung, 59.9 GiB
+2026-12-20T01:47:04.672+0000 779543f90740 -1 Falling back to public interface
+2026-12-20T01:47:12.467+0000 779543f90740 -1 osd.5 6698 log_to_monitors true
+osd.5: 2 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 8s), 9 in (since 45h)
+    pgs:     306 active+clean
+/dev/vda1       387G  323G   64G  84% /
+[01:47:32] HDD ranh sau 10 s
+/dev/vda1       387G  323G   64G  84% /
+[01:47:32] xong: cell
+[01:47:32] O p4-SC-WMIX-80 xong: may con 64G; thap nhat 50G (400 s qua)
+[01:47:32] sau thu hoi: may con 64G
+[01:47:32] O p4-RGW-WMIX-80: may con 64G truoc o
+[01:47:34] ######## buoc cell
+[01:48:54] cong nhieu p4-RGW-WMIX-80: load1=5.82 cho 80s noisy=0
+[01:48:55] health: HEALTH_WARN mon is allowing insecure global_id reclaim; mon a is low on available space; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[01:48:56] host free: 64G
+[01:48:58] == p4-RGW-WMIX-80: body p4-RGW-WMIX-80 rgw WMIX -c 256 -d 120s -rate 83.56 -interval 30s
+{"label":"p4-RGW-WMIX-80","mode":"put","bucket":"mix","size":0,"concurrency":256,"seconds":120.132642298,"ok":10028,"errors":0,"errors_503":0,"rate":83.56,"ops_per_s":83.47439803350558,"mb_per_s":39.852347492066315,"p50_ms":200.929,"p90_ms":289.817,"p95_ms":333.618,"p99_ms":485.257,"p999_ms":672.956,"max_ms":858.173,"classes":[{"bucket":"rgw-obj-w2-r3","min_size":200000,"max_size":267000,"weight"
+[01:50:58] -- nghi 30s
+{"tag": "p4-RGW-WMIX-80", "hdd_w_bytes": 14584967168, "hdd_w_ios": 85674, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 526295040, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 127078400, "write_big": 30084, "write_small": 30069, "txc_commit_ms_avg": 162.03311499257848, "op_w_ms_avg": 204.4797280241385, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 152.3, "osdperf_commit_ms_p95": 175, "osdperf_commit_ms_max": 253, "run_s": 115.8, "hdd_util_avg": 94.9, "hdd_util_max": 96.2, "per_min": [{"util": 94.6, "w_mbs": 120.7, "s": 61}, {"util": 95.2, "w_mbs": 122.4, "s": 55}], "iocost_busy_avg": 32.1, "iocost_busy_max": 34.6, "iocost_busy_per_min": [31.5, 32.7]}
+{"tag": "p4-RGW-WMIX-80", "noisy": 0, "load_start": 5.82, "gate_wait_s": 80, "load_end": 22.67, "load_max": 23.25, "load_mean": 16.2988, "host_busy_cores": 6.27, "my_cores": 2.95, "ext_cores": 3.32, "retry": 0}
+[01:52:33] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[01:52:33] may con 50G < 999G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 24 vung, 59.9 GiB
+2026-12-20T01:52:41.240+0000 7fdaa302f740 -1 Falling back to public interface
+2026-12-20T01:52:48.221+0000 7fdaa302f740 -1 osd.0 6703 log_to_monitors true
+osd.0: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 28 vung, 59.9 GiB
+2026-12-20T01:52:57.268+0000 7dbd7b786740 -1 Falling back to public interface
+2026-12-20T01:53:03.065+0000 7dbd7b786740 -1 osd.1 6708 log_to_monitors true
+osd.1: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 22 vung, 59.9 GiB
+2026-12-20T01:53:11.648+0000 7d69980b7740 -1 Falling back to public interface
+2026-12-20T01:53:19.911+0000 7d69980b7740 -1 osd.2 6712 log_to_monitors true
+osd.2: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 20 vung, 59.9 GiB
+2026-12-20T01:53:29.032+0000 755d55601740 -1 Falling back to public interface
+2026-12-20T01:53:38.282+0000 755d55601740 -1 osd.3 6716 log_to_monitors true
+osd.3: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 26 vung, 59.9 GiB
+2026-12-20T01:53:46.912+0000 7e0ecbc0b740 -1 Falling back to public interface
+2026-12-20T01:53:54.535+0000 7e0ecbc0b740 -1 osd.4 6720 log_to_monitors true
+osd.4: 1 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 22 vung, 59.9 GiB
+2026-12-20T01:54:00.916+0000 7851aa6fc740 -1 Falling back to public interface
+2026-12-20T01:54:09.696+0000 7851aa6fc740 -1 osd.5 6723 log_to_monitors true
+osd.5: 2 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 9s), 9 in (since 46h)
+    pgs:     306 active+clean
+/dev/vda1       387G  324G   64G  84% /
+[01:54:29] HDD ranh sau 10 s
+/dev/vda1       387G  324G   64G  84% /
+[01:54:29] xong: cell
+[01:54:29] O p4-RGW-WMIX-80 xong: may con 64G; thap nhat 50G (400 s qua)
+[01:54:29] sau thu hoi: may con 64G
+[01:54:29] xong: p4
+noscrub is unset
+nodeep-scrub is unset

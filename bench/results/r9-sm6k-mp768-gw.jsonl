@@ -1,0 +1,1 @@
+{"tag": "sm6k-mp768-S3-W2-x", "instances": 3, "requests": {"put:200": 36258}, "rados_ops": {"alignment:ok": 3, "lock:busy": 1046, "lock:ok": 1430, "omap_get:error": 1019, "omap_get:ok": 36989, "omap_set:ok": 3877, "omap_set_if:error": 1750, "omap_set_if:ok": 36258, "remove:ok": 486, "stat:ok": 1046, "write_at:error": 53, "write_at:ok": 37534}, "put_503": 0, "hwm_mib": []}

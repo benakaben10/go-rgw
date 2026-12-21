@@ -1,0 +1,9 @@
+== gateway, EC 4+2, 50000 object
+ghi 50000 object 102400 byte vao exp1797108240 (pack.data.ec42) trong 1m34.595s (529 obj/s); object RADOS: 80 blob + 200 object index (+ sources, manifest)
+job het han: 815ms, xoa 80 blob + 200 object index (1 ngay, 4 cua so); con lai 0 blob, 0 object index
+RESULT gw pool=pack.data.ec42 n=50000 write_s=94.6 expiry_s=0.815 rados_objects=280
+== RGW, EC 4+2, 50000 object
+{"label":"rgw-lc-put","mode":"put","bucket":"rgw-lc-ec","size":102400,"concurrency":256,"seconds":427.037986869,"ok":50255,"errors":0,"ops_per_s":117.68273911289404,"mb_per_s":12.05071248516035,"p50_ms":2221.64,"p90_ms":2998.832,"p99_ms":3613.064,"p999_ms":3996.017,"max_ms":4275.029}
+truoc: data=50255 index_shards=11 objects=50255
+lifecycle RGW: 1954.5 s qua 1 lan lc process; sau: data=0 index_shards=11 objects=0
+RESULT rgw pool=ec42 n=50000 expiry_s=1954.485

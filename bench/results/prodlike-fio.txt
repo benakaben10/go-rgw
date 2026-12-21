@@ -1,0 +1,17 @@
+== 2026-12-15T17:17:11Z fio read-only tren /dev/gorgw-hdd0 -> /dev/loop16, 30s moi phep
+randread4k-qd1   iops=   84.6 bw=    0.3 MiB/s p50=   9.2 ms p99=  10.3 ms
+randread4k-qd16  iops=  165.1 bw=    0.6 MiB/s p50=  90.7 ms p99=  90.7 ms
+randread64k-qd4  iops=  159.3 bw=   10.0 MiB/s p50=  18.7 ms p99=  19.0 ms
+seqread1m-qd4    iops=  177.2 bw=  177.2 MiB/s p50=  16.9 ms p99=  16.9 ms
+-- lan 1: disks.sh dat max_sectors_kb=128 (nhu prod). Lan 2: dat lai gia tri mac dinh cua loop (hoa ra cung la 128):
+== 2026-12-15T17:19:36Z fio read-only tren /dev/gorgw-hdd0 -> /dev/loop16, 30s moi phep
+randread4k-qd1   iops=   85.2 bw=    0.3 MiB/s p50=   9.2 ms p99=  10.3 ms
+randread4k-qd16  iops=  165.1 bw=    0.6 MiB/s p50=  90.7 ms p99=  90.7 ms
+randread64k-qd4  iops=  159.3 bw=   10.0 MiB/s p50=  18.7 ms p99=  19.0 ms
+seqread1m-qd4    iops=  177.2 bw=  177.2 MiB/s p50=  16.9 ms p99=  16.9 ms
+-- loop mac dinh da la max_sectors_kb=128 (lan do tren cung la 128); do lai voi max_sectors_kb=1024:
+== 2026-12-15T17:21:52Z fio read-only tren /dev/gorgw-hdd0 -> /dev/loop16, 30s moi phep
+randread4k-qd1   iops=   85.3 bw=    0.3 MiB/s p50=   9.2 ms p99=  10.3 ms
+randread4k-qd16  iops=  165.1 bw=    0.6 MiB/s p50=  90.7 ms p99=  90.7 ms
+randread64k-qd4  iops=  159.3 bw=   10.0 MiB/s p50=  18.7 ms p99=  19.0 ms
+seqread1m-qd4    iops=  236.3 bw=  236.3 MiB/s p50=  12.6 ms p99=  12.8 ms

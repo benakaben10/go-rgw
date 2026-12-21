@@ -1,0 +1,6 @@
+{"tag": "p2b-S3-W30-r1", "noisy": 0, "load_start": 4.28, "gate_wait_s": 0, "load_end": 18.09, "load_max": 19.94, "load_mean": 15.570625, "host_busy_cores": 5.39, "my_cores": 3.18, "ext_cores": 2.21, "retry": 0}
+{"tag": "p2b-S3-WMIX-r1", "noisy": 0, "load_start": 3.32, "gate_wait_s": 61, "load_end": 17.69, "load_max": 18.04, "load_mean": 12.645, "host_busy_cores": 6.56, "my_cores": 4.29, "ext_cores": 2.26, "retry": 0}
+{"tag": "p2b-S3-W30-r2", "noisy": 0, "load_start": 2.44, "gate_wait_s": 60, "load_end": 21.02, "load_max": 22.07, "load_mean": 16.038666666666668, "host_busy_cores": 5.79, "my_cores": 3.86, "ext_cores": 1.93, "retry": 0}
+{"tag": "p2b-S3-WMIX-r2", "noisy": 0, "load_start": 5.4, "gate_wait_s": 80, "load_end": 20.29, "load_max": 20.29, "load_mean": 15.287142857142856, "host_busy_cores": 6.28, "my_cores": 4.22, "ext_cores": 2.06, "retry": 0}
+{"tag": "p2b-S3-W30-r3", "noisy": 0, "load_start": 4.03, "gate_wait_s": 61, "load_end": 17.13, "load_max": 18.19, "load_mean": 12.050666666666666, "host_busy_cores": 5.85, "my_cores": 3.66, "ext_cores": 2.19, "retry": 0}
+{"tag": "p2b-S3-WMIX-r3", "noisy": 0, "load_start": 5.71, "gate_wait_s": 71, "load_end": 21.46, "load_max": 21.46, "load_mean": 15.577857142857143, "host_busy_cores": 6.38, "my_cores": 4.38, "ext_cores": 2.0, "retry": 0}

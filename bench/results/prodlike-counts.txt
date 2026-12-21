@@ -1,0 +1,73 @@
+RGW bucket=rgw-r3 placement=rep3 data_pool=rgw.data.rep3 s3_objects=27978 rados_data_objects=27978 index_shards=257 omap_entries=27978 omap_bytes=9231728 (330 B/entry, khoa 40 B)
+RESULT rgw-counts bucket=rgw-r3 per_1M: rados_data_objects=1000000 index_shards=257 omap_entries=1000000 omap_MiB=314.7 (mot ban sao, logic)
+RGW bucket=rgw-ec placement=default-placement data_pool=default.rgw.buckets.data s3_objects=47554 rados_data_objects=47554 index_shards=257 omap_entries=47554 omap_bytes=15714368 (330 B/entry, khoa 40 B)
+RESULT rgw-counts bucket=rgw-ec per_1M: rados_data_objects=1000000 index_shards=257 omap_entries=1000000 omap_MiB=315.1 (mot ban sao, logic)
+[18:52:29] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[18:52:29] host free: 162G
+[18:52:31] == counts-gw-200k: sudo docker compose exec -T dev go run ./tools/packbench -bucket obj-45d-su -n 200000 -min 102400 -max 102400 -c 64 -sample 5000
+packbench: config deploy/dev/packgw.yaml: thieu rgw.endpoint, rgw.admin_access_key hoac bien PACKGW_RGW_ADMIN_SECRET_KEY
+exit status 1
+[18:52:33] lenh tra ma loi 1
+[18:52:33] -- nghi 30s
+{"tag": "counts-gw-200k", "hdd_w_bytes": 0, "hdd_w_ios": 0, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 0, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 0, "write_big": 0, "write_small": 0, "txc_commit_ms_avg": 0.0, "op_w_ms_avg": 0.0, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 0.0, "osdperf_commit_ms_p95": 0, "osdperf_commit_ms_max": 0}
+bucket=obj-45d-su entry=48397 object_index=1000 object_khac(sources,manifest)=2 blob=120
+omap logic: khoa 1064734 B + gia tri 4452524 B = 5.3 MiB; trung binh 114.0 B/entry (khoa 22.0, gia tri 92.0); 108.7 MiB moi trieu object (mot ban sao)
+object RADOS: 1122 (blob 120 + index 1000 + khac 2) cho 48397 object S3 => 231833 moi 10 trieu
+--- RAW STORAGE ---
+CLASS     SIZE    AVAIL     USED  RAW USED  %RAW USED
+hdd    360 GiB  288 GiB   72 GiB    72 GiB      20.05
+ssd     60 GiB   58 GiB  2.3 GiB   2.3 GiB       3.76
+TOTAL  420 GiB  346 GiB   74 GiB    74 GiB      17.72
+ 
+--- POOLS ---
+POOL                        ID  PGS   STORED  OBJECTS     USED  %USED  MAX AVAIL
+.mgr                         1    1  1.0 MiB        2  3.1 MiB      0     18 GiB
+pack.data.ec42               2   32      0 B        0      0 B      0    173 GiB
+pack.data.ec42su64           3   32   14 GiB      229   20 GiB   7.27    173 GiB
+pack.data.rep3               4   32  2.4 GiB      160  7.2 GiB   2.68     87 GiB
+pack.index                   5   32  7.9 MiB    3.02k   24 MiB   0.04     18 GiB
+default.rgw.buckets.data     6   32   10 GiB   97.13k   16 GiB   5.65    173 GiB
+rgw.data.rep3                7   32  8.4 GiB   88.30k   25 GiB   8.85     87 GiB
+default.rgw.control          8   16      0 B        8      0 B      0     18 GiB
+default.rgw.meta             9   16   16 KiB       51  586 KiB      0     18 GiB
+default.rgw.log             10   16  110 KiB    9.05k   12 MiB   0.02     18 GiB
+default.rgw.buckets.index   11   16   26 MiB    5.40k   79 MiB   0.14     18 GiB
+default.rgw.buckets.non-ec  12   16    486 B        0  1.4 KiB      0     18 GiB
+.rgw.root                   13    1  3.6 KiB        6  144 KiB      0     18 GiB
+    "num_shards": 11,
+[21:29:41] health: HEALTH_WARN mon is allowing insecure global_id reclaim; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[21:29:41] host free: 147G
+[21:29:43] == counts-gw-200k: sudo docker compose exec -T -e PACKGW_RGW_ADMIN_SECRET_KEY=<dev-key> dev go run ./tools/packbench -bucket obj-45d-su -n 200000 -min 102400 -max 102400 -c 64 -sample 5000
+ghi 200000 object (102400-102400 byte, 1000 source, 64 dong thoi) vao obj-45d-su (pack.data.ec42su64), instance bench-1797370183
+  100000 object, 221 obj/s
+  200000 object, 220 obj/s
+ghi xong: 200000 object, 20480.0 MB data trong 15m8.793s: 220 obj/s, 22.5 MB/s; tre PUT p50 297.343ms p99 398.855ms max 733.922ms
+quet: 353 blob (lon nhat 64.0 MiB, can le 262144), 200000 ban ghi, crc sai 0, vung khong doc duoc 0, 80.5 MB/s; byte blob / byte data = 1.1470
+GET mau: 5000 dung, 0 sai, 153 obj/s (32 dong thoi), tre p50 67.408ms p99 986.805ms
+M1 DAT
+[21:50:17] -- nghi 30s
+{"tag": "counts-gw-200k", "hdd_w_bytes": 36910780416, "hdd_w_ios": 498502, "hdd_r_bytes": 25196490752, "hdd_r_ios": 189668, "fast_w_bytes": 1436119040, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 1373388800, "write_big": 136344, "write_small": 0, "txc_commit_ms_avg": 132.62302418319922, "op_w_ms_avg": 153.9824128109324, "op_r_ms_avg": 105.56037266664015, "osdperf_commit_ms_avg": 97.9, "osdperf_commit_ms_p95": 142, "osdperf_commit_ms_max": 157, "run_s": 1231.9, "hdd_util_avg": 79.0, "hdd_util_max": 81.2, "per_min": [{"util": 89.3, "w_mbs": 40.1, "s": 61}, {"util": 89.8, "w_mbs": 40.9, "s": 61}, {"util": 90.3, "w_mbs": 41.1, "s": 61}, {"util": 90.6, "w_mbs": 40.9, "s": 61}, {"util": 90.7, "w_mbs": 40.8, "s": 61}, {"util": 90.5, "w_mbs": 40.5, "s": 61}, {"util": 90.4, "w_mbs": 40.9, "s": 61}, {"util": 90.7, "w_mbs": 40.6, "s": 61}, {"util": 90.6, "w_mbs": 40.6, "s": 61}, {"util": 90.7, "w_mbs": 40.9, "s": 61}, {"util": 90.6, "w_mbs": 40.2, "s": 61}, {"util": 90.9, "w_mbs": 40.8, "s": 61}, {"util": 90.5, "w_mbs": 40.5, "s": 61}, {"util": 90.6, "w_mbs": 40.1, "s": 61}, {"util": 89.2, "w_mbs": 38.8, "s": 61}, {"util": 42.3, "w_mbs": 0.0, "s": 61}, {"util": 42.8, "w_mbs": 0.0, "s": 61}, {"util": 42.4, "w_mbs": 0.0, "s": 61}, {"util": 42.6, "w_mbs": 0.0, "s": 61}, {"util": 53.4, "w_mbs": 0.0, "s": 61}, {"util": 86.2, "w_mbs": 0.0, "s": 17}], "iocost_busy_avg": 27.2, "iocost_busy_max": 28.6, "iocost_busy_per_min": [26.9, 28.4, 28.5, 28.3, 29.0, 28.9, 28.8, 28.4, 28.5, 28.5, 27.9, 28.2, 27.8, 28.1, 28.4, 18.2, 18.7, 18.8, 18.5, 32.3, 63.6]}
+bucket=obj-45d-su entry=248397 object_index=1000 object_khac(sources,manifest)=2 blob=473
+omap logic: khoa 4664734 B + gia tri 19252524 B = 22.8 MiB; trung binh 96.3 B/entry (khoa 18.8, gia tri 77.5); 91.8 MiB moi trieu object (mot ban sao)
+object RADOS: 1475 (blob 473 + index 1000 + khac 2) cho 248397 object S3 => 59381 moi 10 trieu
+--- RAW STORAGE ---
+CLASS     SIZE    AVAIL     USED  RAW USED  %RAW USED
+hdd    360 GiB  250 GiB  110 GiB   110 GiB      30.62
+ssd     60 GiB   57 GiB  2.8 GiB   2.8 GiB       4.74
+TOTAL  420 GiB  307 GiB  113 GiB   113 GiB      26.92
+ 
+--- POOLS ---
+POOL                        ID  PGS   STORED  OBJECTS     USED  %USED  MAX AVAIL
+.mgr                         1    1  1.0 MiB        2  3.1 MiB      0     18 GiB
+pack.data.ec42               2   32  1.3 GiB       24  1.9 GiB   0.88    146 GiB
+pack.data.ec42su64           3   32   31 GiB      497   46 GiB  17.32    146 GiB
+pack.data.rep3               4   32  1.2 GiB       80  3.6 GiB   1.61     73 GiB
+pack.index                   5   32  4.8 MiB    4.02k   14 MiB   0.03     18 GiB
+default.rgw.buckets.data     6   32   16 GiB  147.62k   24 GiB   9.72    146 GiB
+rgw.data.rep3                7   32  9.8 GiB  102.82k   29 GiB  11.82     73 GiB
+default.rgw.control          8   16      0 B        8      0 B      0     18 GiB
+default.rgw.meta             9   16   15 KiB       53  606 KiB      0     18 GiB
+default.rgw.log             10   16  110 KiB    9.05k   12 MiB   0.02     18 GiB
+default.rgw.buckets.index   11   16   33 MiB    5.41k   99 MiB   0.18     18 GiB
+default.rgw.buckets.non-ec  12   16      0 B        0      0 B      0     18 GiB
+.rgw.root                   13    1  3.6 KiB        6  144 KiB      0     18 GiB

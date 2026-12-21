@@ -1,0 +1,1 @@
+{"tag": "c1-S3-W2-x", "noisy": 0, "load_start": 5.24, "gate_wait_s": 20, "load_end": 20.13, "load_max": 21.01, "load_mean": 18.306, "host_busy_cores": 5.7, "my_cores": 3.7, "ext_cores": 2.0, "retry": 0}

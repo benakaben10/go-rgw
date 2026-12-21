@@ -1,0 +1,9 @@
+[01:11:56] ######## r11-all p1
+[01:28:08] ######## r11-all p4
+[01:54:30] ######## r11-all g2
+[02:10:47] ######## r11-all l2
+[02:18:05] ######## r11-all kill
+thu loi kill: tai 53s, may con 63G
+[02:29:02] ######## r11-all stop
+thu loi stop: tai 51s, may con 62G
+[02:39:31] r11-all xong: p1 p4 g2 l2 kill stop

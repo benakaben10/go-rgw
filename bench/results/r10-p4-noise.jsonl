@@ -1,0 +1,2 @@
+{"tag": "p4-SC-W5-80", "noisy": 0, "load_start": 3.61, "gate_wait_s": 60, "load_end": 19.48, "load_max": 19.54, "load_mean": 12.2728, "host_busy_cores": 6.42, "my_cores": 3.25, "ext_cores": 3.16, "retry": 0}
+{"tag": "p4-SC-W30-80", "noisy": 0, "load_start": 3.5, "gate_wait_s": 60, "load_end": 14.4, "load_max": 16.7, "load_mean": 14.366, "host_busy_cores": 5.52, "my_cores": 2.3, "ext_cores": 3.22, "retry": 0}

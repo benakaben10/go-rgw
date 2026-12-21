@@ -1,0 +1,1 @@
+{"tag": "t4-S3-W2-r1", "noisy": 0, "load_start": 5.26, "gate_wait_s": 10, "load_end": 13.58, "load_max": 15.68, "load_mean": 11.475675675675676, "host_busy_cores": 5.94, "my_cores": 3.85, "ext_cores": 2.09, "retry": 0}

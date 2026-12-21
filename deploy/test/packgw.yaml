@@ -1,0 +1,42 @@
+# Cau hinh chay thu tren cum co san. Secret khong nam o day: lay tu bien moi truong
+# PACKGW_RGW_ADMIN_ACCESS_KEY va PACKGW_RGW_ADMIN_SECRET_KEY (file rgw-reader.env do ceph-setup.sh tao).
+listen: ":8080"
+backend: rados
+rados:
+  conf: /etc/ceph/ceph.conf
+  user: packgw
+  keyring: /etc/ceph/ceph.client.packgw.keyring
+  index_pool: pack.test.index
+  balance_reads: true          # pool replica: doc blob tu ban sao bat ky (mac dinh bat)
+  max_ops: 256
+  op_timeout: 30s
+rgw:
+  endpoint: http://RGW_HOST:PORT        # RGW dang chay (admin API /admin), SUA LAI
+  cache_ttl: 60s
+  negative_cache_ttl: 10s
+  timeout: 10s
+limits:
+  max_object_size: 8388608       # object 3-4 MB nang 2-4 MB; object lon hon bi tu choi (400)
+  max_inflight_puts: 1024        # so PUT dong thoi; object 200-267 KB/5 s can nhieu ket noi hon object 3-4 MB
+  max_inflight_bytes: 1073741824 # RAM dem body PUT: cap theo kich thuoc obj (256 KiB cho object 200-267 KB, 4 MiB cho object 3-4 MB)
+blob:
+  lanes: 4                       # 8/16 lan: nhieu lan ghi HDD hon moi object, p99 khong tot hon (docs/REPORT-prodlike.md muc 11.5)
+  # (chua do, mac dinh cua code: lane_policy pack, pack_spill_bytes = batch_bytes, replica_align 0) docs/DESIGN-rep3.md muc 8
+  # lane_policy: pack          # pack: don object vao lan thap nhat chua day; spread: lan it viec nhat (hanh vi cu)
+  # pack_spill_bytes: 0        # nguong byte cho cua mot lan truoc khi tran sang lan ke tiep (0 = batch_bytes)
+  # replica_align: 0           # dem lo toi boi so nay tren pool replica (0 hoac luy thua 2 trong [4096, 1 MiB], vd 4096)
+  batch_bytes: 4194304           # lo 4 MiB (mac dinh cua code: 1 MiB): object 200-267 KB/5 s gom nhieu object hon moi lan ghi HDD
+expiry:
+  enabled: true
+  lock_ttl: 2m
+  delete_concurrency: 32
+clock_skew: 15m
+buckets:
+  # Bucket THU MOI, chi dung cho thu nghiem. Khong dua bucket dang chay that vao day.
+  - bucket: packgw-test
+    retention_days: 2                   # thu job het han nhanh; tang len khi thu lau dai
+    window: day
+    data_pool: pack.test.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"   # SUA cho khop dang key source that
+    dedupe: check
+    max_blob_mib: 16                    # replica 3: blob 16 MiB cho GET p99 thap hon (docs/DESIGN-rep3.md)

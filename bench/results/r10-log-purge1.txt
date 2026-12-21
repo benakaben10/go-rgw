@@ -1,0 +1,47 @@
+noscrub is set
+nodeep-scrub is set
+[18:43:03] ######## buoc purge
+[18:44:07] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[18:44:07] may con 64G < 100G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 20 vung, 59.9 GiB
+2026-12-19T18:44:14.509+0000 761b9d73b740 -1 Falling back to public interface
+2026-12-19T18:44:22.546+0000 761b9d73b740 -1 osd.0 5104 log_to_monitors true
+osd.0: 3 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 17 vung, 59.9 GiB
+2026-12-19T18:44:30.865+0000 71a30c268740 -1 Falling back to public interface
+2026-12-19T18:44:38.525+0000 71a30c268740 -1 osd.1 5108 log_to_monitors true
+osd.1: 3 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 17 vung, 59.9 GiB
+2026-12-19T18:44:46.487+0000 740ac2f1e740 -1 Falling back to public interface
+2026-12-19T18:44:55.600+0000 740ac2f1e740 -1 osd.2 5112 log_to_monitors true
+osd.2: 3 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 16 vung, 59.9 GiB
+2026-12-19T18:45:04.449+0000 7a1086e3c740 -1 Falling back to public interface
+2026-12-19T18:45:14.662+0000 7a1086e3c740 -1 osd.3 5116 log_to_monitors true
+osd.3: 3 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 16 vung, 59.9 GiB
+2026-12-19T18:45:23.196+0000 78560663f740 -1 Falling back to public interface
+2026-12-19T18:45:32.431+0000 78560663f740 -1 osd.4 5120 log_to_monitors true
+osd.4: 3 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 15 vung, 59.9 GiB
+2026-12-19T18:45:41.218+0000 7b2c71744740 -1 Falling back to public interface
+2026-12-19T18:45:51.022+0000 7b2c71744740 -1 osd.5 5124 log_to_monitors true
+osd.5: 3 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 8s), 9 in (since 38h)
+    pgs:     306 active+clean
+/dev/vda1       387G  303G   85G  79% /
+[18:46:10] HDD ranh sau 10 s
+/dev/vda1       387G  303G   85G  79% /
+[18:46:10] xong: purge
+noscrub is unset
+nodeep-scrub is unset
+/dev/vda1       387G  303G   85G  79% /

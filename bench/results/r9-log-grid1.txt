@@ -1,0 +1,66 @@
+noscrub is set
+nodeep-scrub is set
+[08:59:40] ######## kv
+[09:00:06] cau hinh: wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152
+[09:00:06] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+b0-S3-W2-x ops 458.0 p50 37 p99 895 p999 1422 max 1458 err 0 0
+HIST b0 _wal_gate_wait_ms        n=   27650 mean=    113.2 p50<=1 p99<=1000 max<=2000
+HIST b0 _wal_flush_write_ms      n=    1392 mean=   3980.1 p50<=5000 p99<=+Inf max<=+Inf
+HIST b0 _wal_flush_write_kib     n=    1392 mean=   4568.3 p50<=4096 p99<=16384 max<=16384
+noscrub is set
+nodeep-scrub is set
+[09:05:17] ######## kv
+[09:05:43] cau hinh: wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.flush_parallel=1
+[09:05:43] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+fp1m32-S3-W2-x ops 320.4 p50 50 p99 861 p999 1353 max 1549 err 0 0
+HIST fp1m32 _wal_gate_wait_ms        n=   19411 mean=    175.6 p50<=1 p99<=1000 max<=2000
+HIST fp1m32 _wal_flush_write_ms      n=     847 mean=    260.6 p50<=250 p99<=1000 max<=1000
+HIST fp1m32 _wal_flush_write_kib     n=     847 mean=   5270.9 p50<=4096 p99<=16384 max<=16384
+noscrub is set
+nodeep-scrub is set
+[09:09:01] ######## kv
+[09:09:27] cau hinh: wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.flush_parallel=2 wal.flush_max_bytes=8388608
+[09:09:27] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+fp2m8-S3-W2-x ops 392.6 p50 93 p99 622 p999 881 max 980 err 0 0
+HIST fp2m8 _wal_gate_wait_ms        n=   23650 mean=    137.8 p50<=100 p99<=1000 max<=1000
+HIST fp2m8 _wal_flush_write_ms      n=    1061 mean=    398.0 p50<=500 p99<=1000 max<=1000
+HIST fp2m8 _wal_flush_write_kib     n=    1061 mean=   5124.5 p50<=8192 p99<=8192 max<=8192
+noscrub is set
+nodeep-scrub is set
+[09:14:44] ######## kv
+[09:15:10] cau hinh: wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.flush_parallel=4 wal.flush_max_bytes=8388608
+[09:15:10] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+fp4m8-S3-W2-x ops 426.8 p50 39 p99 790 p999 947 max 1045 err 0 0
+HIST fp4m8 _wal_gate_wait_ms        n=   25680 mean=    121.0 p50<=1 p99<=1000 max<=1000
+HIST fp4m8 _wal_flush_write_ms      n=    1149 mean=    721.7 p50<=1000 p99<=2000 max<=2000
+HIST fp4m8 _wal_flush_write_kib     n=    1149 mean=   5138.8 p50<=8192 p99<=8192 max<=8192
+noscrub is set
+nodeep-scrub is set
+[09:20:23] ######## kv
+[09:20:49] cau hinh: wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.flush_max_bytes=8388608
+[09:20:49] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+fp0m8-S3-W2-x ops 435.5 p50 40 p99 977 p999 1408 max 1767 err 0 0
+HIST fp0m8 _wal_gate_wait_ms        n=   26290 mean=    120.3 p50<=1 p99<=1000 max<=2000
+HIST fp0m8 _wal_flush_write_ms      n=    1350 mean=   4348.3 p50<=5000 p99<=+Inf max<=+Inf
+HIST fp0m8 _wal_flush_write_kib     n=    1350 mean=   4477.8 p50<=8192 p99<=8192 max<=8192
+noscrub is set
+nodeep-scrub is set
+[09:26:04] ######## kv
+[09:26:30] cau hinh: wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.flush_max_bytes=4194304
+[09:26:30] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+fp0m4-S3-W2-x ops 356.0 p50 106 p99 907 p999 1113 max 1388 err 0 0
+HIST fp0m4 _wal_gate_wait_ms        n=   21735 mean=    150.7 p50<=100 p99<=1000 max<=2000
+HIST fp0m4 _wal_flush_write_ms      n=    1814 mean=   3712.9 p50<=5000 p99<=+Inf max<=+Inf
+HIST fp0m4 _wal_flush_write_kib     n=    1814 mean=   2755.0 p50<=4096 p99<=4096 max<=4096

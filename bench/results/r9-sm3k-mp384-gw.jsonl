@@ -1,0 +1,1 @@
+{"tag": "sm3k-mp384-S3-W2-x", "instances": 3, "requests": {"put:200": 28898}, "rados_ops": {"alignment:ok": 3, "lock:busy": 735, "lock:ok": 1021, "omap_get:error": 1033, "omap_get:ok": 29440, "omap_set:ok": 3767, "omap_set_if:error": 1575, "omap_set_if:ok": 28898, "remove:ok": 383, "stat:error": 6, "stat:ok": 735, "write_at:ok": 30280}, "put_503": 0, "hwm_mib": []}

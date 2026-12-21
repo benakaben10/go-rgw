@@ -1,0 +1,2 @@
+{"tag": "p2b-S3-W2-1", "noisy": 0, "load_start": 4.95, "gate_wait_s": 0, "load_end": 30.46, "load_max": 30.46, "load_mean": 21.000714285714285, "host_busy_cores": 7.31, "my_cores": 4.92, "ext_cores": 2.38, "retry": 0}
+{"tag": "p2b-S3-W2-2", "noisy": 0, "load_start": 5.84, "gate_wait_s": 80, "load_end": 22.97, "load_max": 22.97, "load_mean": 15.668461538461539, "host_busy_cores": 7.0, "my_cores": 4.94, "ext_cores": 2.06, "retry": 0}

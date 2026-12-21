@@ -1,0 +1,27 @@
+listen: "127.0.0.1:18090"
+backend: rados
+rados:
+  conf: /etc/ceph/ceph.conf
+  user: packgw
+  keyring: /etc/ceph/ceph.client.packgw.keyring
+  index_pool: pack.index
+  max_ops: 256
+  op_timeout: 30s
+rgw:
+  endpoint: http://ceph:8000
+  admin_access_key: DEVPACKGWREADER00001
+  cache_ttl: 60s
+  negative_cache_ttl: 10s
+limits:
+  max_object_size: 4194304
+  max_inflight_puts: 64
+clock_skew: 15m
+expiry:
+  enabled: false
+buckets:
+  - bucket: obj-45d
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64   # stripe_unit 64 KiB (cau hinh khuyen nghi)
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check

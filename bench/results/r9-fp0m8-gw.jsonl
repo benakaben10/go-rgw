@@ -1,0 +1,1 @@
+{"tag": "fp0m8-S3-W2-x", "instances": 3, "requests": {"put:200": 26290}, "rados_ops": {"alignment:ok": 3, "lock:busy": 726, "lock:ok": 951, "omap_get:error": 1027, "omap_get:ok": 26386, "omap_set:ok": 3758, "omap_set_if:error": 1123, "omap_set_if:ok": 26290, "remove:ok": 351, "stat:ok": 726, "write_at:ok": 25055}, "put_503": 0, "hwm_mib": []}

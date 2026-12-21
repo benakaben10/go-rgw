@@ -1,0 +1,2 @@
+{"tag": "p2base-S3-W2-1", "noisy": 0, "load_start": 3.18, "gate_wait_s": 0, "load_end": 21.17, "load_max": 21.17, "load_mean": 13.25923076923077, "host_busy_cores": 6.86, "my_cores": 4.45, "ext_cores": 2.41, "retry": 0}
+{"tag": "p2base-S3-W2-2", "noisy": 0, "load_start": 1.99, "gate_wait_s": 60, "load_end": 33.14, "load_max": 33.14, "load_mean": 16.863076923076925, "host_busy_cores": 7.03, "my_cores": 5.15, "ext_cores": 1.88, "retry": 0}

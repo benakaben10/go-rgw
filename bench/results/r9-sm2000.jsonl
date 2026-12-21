@@ -1,0 +1,1 @@
+{"label":"sm2000-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.178573737,"ok":26716,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":443.94538356388495,"mb_per_s":103.72715193085567,"p50_ms":145.464,"p90_ms":198.76,"p95_ms":221.325,"p99_ms":371.398,"p999_ms":1097.288,"max_ms":1547.952}

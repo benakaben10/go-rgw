@@ -1,0 +1,16 @@
+[02:18:05] free host: 63G
+[02:18:06] f-kill1: nan nhan go-rgw-packgw-2 (3cad0e4311a3) osd=6; ghi 256 ket noi, 53s
+[02:18:21] SIGKILL go-rgw-packgw-2
+do tre ms: PUT p50=525 p99=1357; GET ngay p50=0 p99=0 (n=0)
+put: ok=31151 fail=177 slowdown=0 getnow_bad=0 trong 63.8s
+[02:19:10] cho 40 s roi khoi dong lai go-rgw-packgw-2
+[02:20:11] pg: 306 pgs: 306 active+clean; 7.1 GiB data, 24 GiB used, 351 GiB / 375 GiB avail; 4.3 KiB/s rd, 0 B/s wr, 11 op/s; osd up/total: 9 9
+[02:20:11] cho flush het (toi da 4 phut)
+[02:24:50] object wal.* con lai: 32
+[02:24:50] GET lai tat ca key 200
+31151 /tmp/ok-f-kill1
+verify: tong=31151 dung=31151 mat=0 sai=0 loi_khac=0
+[02:25:37] wal.* truoc khi tat em gateway (blob dang mo): 32
+[02:26:08] wal.* MO COI sau khi tat em 3 gateway: 0
+noscrub is unset
+nodeep-scrub is unset

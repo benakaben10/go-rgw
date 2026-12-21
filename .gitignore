@@ -1,0 +1,8 @@
+# Ma nguon Ceph (lay lai bang: make ceph-src)
+/third_party/
+# Ban build
+/bin/
+*.log
+*.test
+# Khoa va chung chi TLS dev (sinh bang dev/tls/gen.sh)
+/dev/tls/out/

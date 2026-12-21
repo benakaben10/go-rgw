@@ -1,0 +1,4 @@
+ghi 5000 object 3000000 byte vao exp1797423189 (pack.data.rep3) trong 6m7.516s (14 obj/s); object RADOS: 229 blob + 200 object index (+ sources, manifest)
+ghi xong, cho /tmp/go-expire
+job het han: 2.161s, xoa 229 blob + 200 object index (1 ngay, 4 cua so); con lai 0 blob, 0 object index
+RESULT gw pool=pack.data.rep3 n=5000 write_s=367.5 expiry_s=2.161 rados_objects=429

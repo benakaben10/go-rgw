@@ -1,0 +1,4 @@
+L1b-S3-W2: moc 0.08 GiB, dinh 18.06 GiB, 50% sau 1.175968885421753, ve moc (5%) sau 2.2799689769744873 s tu luc bat dau xoa; mau cuoi 0.07 GiB
+L1b-RGW-W2: moc 0.07 GiB, dinh 18.39 GiB, 50% sau 26.64911937713623, ve moc (5%) sau 48.28511929512024 s tu luc bat dau xoa; mau cuoi 0.06 GiB
+L1b-S3-WMIX: moc 0.06 GiB, dinh 17.97 GiB, 50% sau 0.6432557106018066, ve moc (5%) sau 1.677255630493164 s tu luc bat dau xoa; mau cuoi 0.06 GiB
+L1b-RGW-WMIX: moc 0.06 GiB, dinh 18.42 GiB, 50% sau 4.053088665008545, ve moc (5%) sau 16.036088705062866 s tu luc bat dau xoa; mau cuoi 0.07 GiB

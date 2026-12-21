@@ -1,0 +1,33 @@
+noscrub is set
+nodeep-scrub is set
+[10:01:13] ######## kv
+[10:01:39] cau hinh: wal.release_smooth=del wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.release_smooth=4s wal.max_pending_bytes=536870912
+[10:01:39] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+sm4k-mp512-S3-W2-x ops 527.4 p50 128 p99 293 p999 896 max 1330 err 0 0
+HIST sm4k-mp512 _wal_gate_wait_ms        n=   31758 mean=    104.4 p50<=250 p99<=500 max<=2000
+HIST sm4k-mp512 _wal_flush_write_ms      n=    1321 mean=   5507.2 p50<=5000 p99<=+Inf max<=+Inf
+HIST sm4k-mp512 _wal_flush_write_kib     n=    1321 mean=   5529.1 p50<=4096 p99<=16384 max<=16384
+noscrub is set
+nodeep-scrub is set
+[10:06:19] ######## kv
+[10:06:45] cau hinh: wal.release_smooth=del wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.release_smooth=3s wal.max_pending_bytes=402653184
+[10:06:45] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+sm3k-mp384-S3-W2-x ops 480.4 p50 137 p99 296 p999 1157 max 1632 err 0 0
+HIST sm3k-mp384 _wal_gate_wait_ms        n=   28898 mean=    117.4 p50<=250 p99<=500 max<=2000
+HIST sm3k-mp384 _wal_flush_write_ms      n=    1420 mean=   4286.2 p50<=5000 p99<=+Inf max<=+Inf
+HIST sm3k-mp384 _wal_flush_write_kib     n=    1420 mean=   4681.3 p50<=4096 p99<=16384 max<=16384
+noscrub is set
+nodeep-scrub is set
+[10:11:58] ######## kv
+[10:12:24] cau hinh: wal.release_smooth=del wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.release_smooth=2s wal.max_pending_bytes=402653184
+[10:12:24] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+sm2k-mp384-S3-W2-x ops 474.1 p50 138 p99 303 p999 812 max 1137 err 0 0
+HIST sm2k-mp384 _wal_gate_wait_ms        n=   28564 mean=    118.9 p50<=250 p99<=500 max<=2000
+HIST sm2k-mp384 _wal_flush_write_ms      n=    1417 mean=   4109.9 p50<=5000 p99<=+Inf max<=+Inf
+HIST sm2k-mp384 _wal_flush_write_kib     n=    1417 mean=   4635.7 p50<=4096 p99<=16384 max<=16384

@@ -1,0 +1,1 @@
+{"tag": "sm6k-mp768-S3-W2-x", "noisy": 0, "load_start": 4.26, "gate_wait_s": 30, "load_end": 28.1, "load_max": 28.1, "load_mean": 18.476153846153846, "host_busy_cores": 9.41, "my_cores": 6.19, "ext_cores": 3.22, "retry": 0}

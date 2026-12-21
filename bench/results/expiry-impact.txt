@@ -1,0 +1,4 @@
+ghi 50000 object 102400 byte vao exp1797110800 (pack.data.ec42) trong 1m32.885s (538 obj/s); object RADOS: 80 blob + 200 object index (+ sources, manifest)
+ghi xong, cho /tmp/go-expire
+job het han: 1.65s, xoa 80 blob + 200 object index (1 ngay, 4 cua so); con lai 0 blob, 0 object index
+RESULT gw pool=pack.data.ec42 n=50000 write_s=92.9 expiry_s=1.650 rados_objects=280

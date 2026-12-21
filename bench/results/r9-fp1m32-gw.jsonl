@@ -1,0 +1,1 @@
+{"tag": "fp1m32-S3-W2-x", "instances": 3, "requests": {"put:200": 19411}, "rados_ops": {"alignment:ok": 3, "lock:busy": 721, "lock:ok": 904, "omap_get:error": 1027, "omap_get:ok": 19265, "omap_set:ok": 3645, "omap_set_if:error": 881, "omap_set_if:ok": 19411, "remove:ok": 254, "stat:error": 12, "stat:ok": 721, "write_at:ok": 18230}, "put_503": 0, "hwm_mib": []}

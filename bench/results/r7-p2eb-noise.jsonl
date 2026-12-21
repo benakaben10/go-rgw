@@ -1,0 +1,3 @@
+{"tag": "p2eb-S3-W2-1", "noisy": 0, "load_start": 4.16, "gate_wait_s": 20, "load_end": 15.94, "load_max": 15.94, "load_mean": 10.624285714285715, "host_busy_cores": 7.08, "my_cores": 5.02, "ext_cores": 2.06, "retry": 0}
+{"tag": "p2eb-S3-W2-2", "noisy": 0, "load_start": 3.68, "gate_wait_s": 30, "load_end": 34.78, "load_max": 37.11, "load_mean": 25.51214285714286, "host_busy_cores": 6.92, "my_cores": 4.83, "ext_cores": 2.09, "retry": 0}
+{"tag": "p2eb-S3-W2-3", "noisy": 0, "load_start": 4.79, "gate_wait_s": 30, "load_end": 18.9, "load_max": 20.66, "load_mean": 17.569285714285716, "host_busy_cores": 6.91, "my_cores": 4.51, "ext_cores": 2.4, "retry": 0}

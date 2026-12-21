@@ -1,0 +1,4 @@
+{"tag": "L1b-S3-W2", "noisy": 0, "load_start": 5.99, "gate_wait_s": 70, "load_end": 5.79, "load_max": 5.92, "load_mean": 5.8275, "host_busy_cores": 4.89, "my_cores": 1.65, "ext_cores": 3.24, "retry": 0}
+{"tag": "L1b-RGW-W2", "noisy": 0, "load_start": 5.92, "gate_wait_s": 71, "load_end": 10.96, "load_max": 17.0, "load_mean": 12.859, "host_busy_cores": 6.99, "my_cores": 3.99, "ext_cores": 3.0, "retry": 0}
+{"tag": "L1b-S3-WMIX", "noisy": 0, "load_start": 5.68, "gate_wait_s": 90, "load_end": 5.25, "load_max": 5.7, "load_mean": 5.4725, "host_busy_cores": 4.78, "my_cores": 1.69, "ext_cores": 3.09, "retry": 0}
+{"tag": "L1b-RGW-WMIX", "noisy": 0, "load_start": 5.79, "gate_wait_s": 100, "load_end": 8.84, "load_max": 12.7, "load_mean": 10.263571428571428, "host_busy_cores": 6.08, "my_cores": 3.04, "ext_cores": 3.04, "retry": 0}

@@ -1,0 +1,42 @@
+noscrub is set
+nodeep-scrub is set
+[23:55:26] ######## ceil
+[23:55:26] O ceil-4M-t16: rados bench pack.data.rep3 bs=4194304 t=16 25s; may con 69G, uoc luong ghi 13.2G
+[23:55:52] O ceil-4M-t16 xong: may con 64G; thap nhat 64G
+[23:55:55] da rados cleanup ceil-4M-t16; con 0 object benchmark_data
+[23:56:06] HDD ranh sau 10 s
+    osd: 9 osds: 9 up (since 8s), 9 in (since 44h)
+    pgs:     306 active+clean
+/dev/vda1       387G  319G   69G  83% /
+[23:58:01] HDD ranh sau 10 s
+[23:58:01] sau thu hoi: may con 69G
+[23:58:01] O ceil-4M-t32: rados bench pack.data.rep3 bs=4194304 t=32 25s; may con 69G, uoc luong ghi 13.2G
+[23:58:48] O ceil-4M-t32 xong: may con 64G; thap nhat 64G
+[23:58:52] da rados cleanup ceil-4M-t32; con 0 object benchmark_data
+[23:59:02] HDD ranh sau 10 s
+    osd: 9 osds: 9 up (since 8s), 9 in (since 44h)
+    pgs:     306 active+clean
+/dev/vda1       387G  319G   69G  83% /
+[00:00:34] HDD ranh sau 10 s
+[00:00:34] sau thu hoi: may con 68G
+[00:00:34] O ceil-16M-t16: rados bench pack.data.rep3 bs=16777216 t=16 25s; may con 68G, uoc luong ghi 13.2G
+[00:01:01] O ceil-16M-t16 xong: may con 59G; thap nhat 59G
+[00:01:03] da rados cleanup ceil-16M-t16; con 0 object benchmark_data
+[00:01:13] HDD ranh sau 10 s
+    osd: 9 osds: 9 up (since 9s), 9 in (since 44h)
+    pgs:     306 active+clean
+/dev/vda1       387G  319G   68G  83% /
+[00:02:56] HDD ranh sau 10 s
+[00:02:56] sau thu hoi: may con 68G
+[00:02:56] O ceil-16M-t32: rados bench pack.data.rep3 bs=16777216 t=32 25s; may con 68G, uoc luong ghi 13.2G
+[00:03:43] O ceil-16M-t32 xong: may con 59G; thap nhat 59G
+[00:03:45] da rados cleanup ceil-16M-t32; con 0 object benchmark_data
+[00:03:56] HDD ranh sau 10 s
+    osd: 9 osds: 9 up (since 8s), 9 in (since 44h)
+    pgs:     306 active+clean
+/dev/vda1       387G  319G   68G  83% /
+[00:05:43] HDD ranh sau 10 s
+[00:05:43] sau thu hoi: may con 68G
+[00:05:43] xong: ceil
+noscrub is unset
+nodeep-scrub is unset

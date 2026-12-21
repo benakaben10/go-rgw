@@ -1,0 +1,2 @@
+{"tag": "p4x-S3-W2-g80", "noisy": 0, "load_start": 1.67, "gate_wait_s": 60, "load_end": 14.59, "load_max": 23.36, "load_mean": 17.291147540983605, "host_busy_cores": 7.1, "my_cores": 5.37, "ext_cores": 1.73, "retry": 0}
+{"tag": "p4x-S3-WMIX-g80", "noisy": 0, "load_start": 5.37, "gate_wait_s": 60, "load_end": 16.92, "load_max": 22.05, "load_mean": 16.51327868852459, "host_busy_cores": 6.23, "my_cores": 4.36, "ext_cores": 1.87, "retry": 0}

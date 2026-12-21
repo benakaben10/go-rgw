@@ -1,0 +1,6 @@
+# ceph tell osd.N bench (ghi 1 GiB, khoi 4 MiB) tren OSD HDD gia lap, cum moi chua co du lieu. Prod: 165 MiB/s.
+# Tre ghi dm-delay 9 ms (cau hinh do), roi thu 4 ms va 1 ms tren osd.0 (dat lai 9 ms ngay sau, bench/prodlike-setwrite.sh).
+write_ms=9 osd.0: 53.7 MiB/s (19.1 s)
+write_ms=9 osd.3: 53.5 MiB/s (19.1 s)
+write_ms=4 osd.0: 66.9 MiB/s (15.3 s)
+write_ms=1 osd.0: 73.6 MiB/s (13.9 s)

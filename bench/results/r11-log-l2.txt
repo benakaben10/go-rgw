@@ -1,0 +1,64 @@
+noscrub is set
+nodeep-scrub is set
+[02:10:50] ######## l2
+[02:10:50] L2 SC W2: 100s, 1.5 GiB, uoc luong 15.3G, may con 63G
+[02:10:51] ######## buoc lc
+[02:10:51] == L2-SC-W2 (gw W2 L2 1.5 GiB), may con 63G
+[02:11:51] cong nhieu L2-SC-W2: load1=3.66 cho 60s noisy=0
+ghi 6897 object 102400 byte (tong 1606451608 byte) vao exp1797732712-0 (pack.data.rep3) trong 25.105s (275 obj/s); object RADOS: 110 blob + 200 object index (+ sources, manifest)
+[02:12:28] HDD ranh sau 10 s
+[02:12:49] pool pack.data.rep3: 15212544 -> 4841275392 byte; raw HDD 380030976 -> 5203845120
+[02:12:59] cong nhieu L2-SC-W2-del: load1=5.97 cho 10s noisy=0
+[02:13:00] health: HEALTH_WARN mon is allowing insecure global_id reclaim; mon a is low on available space; 1 monitors have not enabled msgr2; noscrub,nodeep-scrub flag(s) set
+[02:13:01] host free: 58G
+[02:13:03] == L2-SC-W2: lcbody
+[02:14:43] -- nghi 30s
+{"tag": "L2-SC-W2", "hdd_w_bytes": 10716291072, "hdd_w_ios": 45882, "hdd_r_bytes": 0, "hdd_r_ios": 0, "fast_w_bytes": 11863441408, "defer_ops": 0, "defer_bytes": 0, "wal_bytes": 96428032, "write_big": 4995, "write_small": 0, "txc_commit_ms_avg": 151.22674057212853, "op_w_ms_avg": 179.72651772502002, "op_r_ms_avg": 0.0, "osdperf_commit_ms_avg": 136.8, "osdperf_commit_ms_p95": 165, "osdperf_commit_ms_max": 185, "run_s": 99.0, "hdd_util_avg": 69.0, "hdd_util_max": 74.5, "per_min": [{"util": 69.0, "w_mbs": 106.5, "s": 60}, {"util": 69.0, "w_mbs": 107.1, "s": 39}], "iocost_busy_avg": 19.5, "iocost_busy_max": 21.6, "iocost_busy_per_min": [19.0, 20.1]}
+{"tag": "L2-SC-W2", "noisy": 0, "load_start": 5.97, "gate_wait_s": 10, "load_end": 18.3, "load_max": 19.2, "load_mean": 14.349523809523808, "host_busy_cores": 6.71, "my_cores": 3.6, "ext_cores": 3.11, "retry": 0}
+L2-SC-W2 - - | JOB_START 1797732823.419 JOB_END 1797732824.148 job het han: 729ms, xoa 110 blob + 200 object index (1 ngay, 16 cua so); con lai 0 blob, 0 object index RESULT gw pool=pack.data.rep3 n=6897 write_s=25.1 expiry_s=0.729 rados_objects=310 
+[02:15:58] da xoa du lieu cua 3 bucket gateway va 3 bucket RGW
+[02:15:58] may con 48G < 999G: thu hoi dia
+noout is set
+/var/lib/go-rgw-disks/hdd0.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd0.img: punch 19 vung, 59.9 GiB
+2026-12-20T02:16:06.342+0000 761263486740 -1 Falling back to public interface
+2026-12-20T02:16:15.789+0000 761263486740 -1 osd.0 6785 log_to_monitors true
+osd.0: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd1.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd1.img: punch 19 vung, 59.9 GiB
+2026-12-20T02:16:24.049+0000 7fe0fc6ae740 -1 Falling back to public interface
+2026-12-20T02:16:33.642+0000 7fe0fc6ae740 -1 osd.1 6790 log_to_monitors true
+osd.1: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd2.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd2.img: punch 19 vung, 59.9 GiB
+2026-12-20T02:16:42.230+0000 730d4efec740 -1 Falling back to public interface
+2026-12-20T02:16:50.330+0000 730d4efec740 -1 osd.2 6794 log_to_monitors true
+osd.2: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd3.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd3.img: punch 20 vung, 59.9 GiB
+2026-12-20T02:16:55.996+0000 75a418802740 -1 Falling back to public interface
+2026-12-20T02:17:04.595+0000 75a418802740 -1 osd.3 6797 log_to_monitors true
+osd.3: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd4.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd4.img: punch 17 vung, 59.9 GiB
+2026-12-20T02:17:13.196+0000 706a9f674740 -1 Falling back to public interface
+2026-12-20T02:17:21.360+0000 706a9f674740 -1 osd.4 6801 log_to_monitors true
+osd.4: 2 GiB -> 0 GiB
+/var/lib/go-rgw-disks/hdd5.img: dung 0.1 GiB / 60 GiB
+/var/lib/go-rgw-disks/hdd5.img: punch 16 vung, 59.9 GiB
+2026-12-20T02:17:27.574+0000 78b891c9e740 -1 Falling back to public interface
+2026-12-20T02:17:36.270+0000 78b891c9e740 -1 osd.5 6804 log_to_monitors true
+osd.5: 2 GiB -> 0 GiB
+noout is unset
+    health: HEALTH_WARN
+    osd: 9 osds: 9 up (since 6s), 9 in (since 46h)
+    pgs:     306 active+clean
+/dev/vda1       387G  325G   63G  84% /
+[02:17:53] HDD ranh sau 10 s
+/dev/vda1       387G  325G   63G  84% /
+[02:17:53] xong: lc
+[02:18:03] HDD ranh sau 10 s
+[02:18:03] sau thu hoi: may con 63G
+[02:18:03] xong: l2
+noscrub is unset
+nodeep-scrub is unset

@@ -1,0 +1,6 @@
+{"tag": "g1-SC-W2-r1", "instances": 3, "requests": {"get:200": 20000}, "rados_ops": {"lock:busy": 288, "lock:ok": 322, "omap_get:ok": 20000, "read:ok": 20000, "stat:ok": 288}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-SC-W2-r2", "instances": 3, "requests": {"get:200": 20000}, "rados_ops": {"lock:busy": 432, "lock:ok": 323, "omap_get:ok": 20000, "read:ok": 20000, "stat:ok": 432}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-SC-W5-r1", "instances": 3, "requests": {"get:200": 9000}, "rados_ops": {"lock:busy": 288, "lock:ok": 290, "omap_get:ok": 9000, "read:ok": 9000, "stat:ok": 288}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-SC-W5-r2", "instances": 3, "requests": {"get:200": 9000}, "rados_ops": {"lock:busy": 432, "lock:ok": 302, "omap_get:ok": 9000, "read:ok": 9000, "stat:ok": 432}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-SC-W30-r1", "instances": 3, "requests": {"get:200": 1000}, "rados_ops": {"lock:busy": 144, "lock:ok": 241, "omap_get:ok": 1000, "read:ok": 1000, "stat:ok": 144}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-SC-W30-r2", "instances": 3, "requests": {"get:200": 1000}, "rados_ops": {"lock:busy": 144, "lock:ok": 243, "omap_get:ok": 1000, "read:ok": 1000, "stat:ok": 144}, "put_503": 0, "hwm_mib": []}

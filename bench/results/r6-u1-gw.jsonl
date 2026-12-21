@@ -1,0 +1,1 @@
+{"tag": "u1-S3-W2-x", "instances": 3, "requests": {"put:200": 21303}, "rados_ops": {"alignment:ok": 3, "lock:busy": 930, "lock:ok": 1038, "omap_get:error": 1117, "omap_get:ok": 24284, "omap_set:ok": 3718, "omap_set_if:error": 4098, "omap_set_if:ok": 21303, "remove:ok": 273, "stat:error": 3, "stat:ok": 930, "write_at:ok": 16078}, "put_503": 0, "hwm_mib": []}

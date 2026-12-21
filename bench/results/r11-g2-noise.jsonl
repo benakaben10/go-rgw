@@ -1,0 +1,2 @@
+{"tag": "g2-SC-W2-r1", "noisy": 0, "load_start": 5.72, "gate_wait_s": 50, "load_end": 23.23, "load_max": 23.68, "load_mean": 15.134400000000001, "host_busy_cores": 6.87, "my_cores": 3.7, "ext_cores": 3.17, "retry": 0}
+{"tag": "g2-RGW-W2-r1", "noisy": 0, "load_start": 5.77, "gate_wait_s": 110, "load_end": 24.96, "load_max": 25.91, "load_mean": 20.5548, "host_busy_cores": 6.92, "my_cores": 3.85, "ext_cores": 3.07, "retry": 0}

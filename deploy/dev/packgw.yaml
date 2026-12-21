@@ -1,0 +1,167 @@
+# Cau hinh dev. Secret admin RGW lay tu bien PACKGW_RGW_ADMIN_SECRET_KEY.
+listen: ":8080"
+backend: rados
+rados:
+  conf: /etc/ceph/ceph.conf
+  user: packgw
+  keyring: /etc/ceph/ceph.client.packgw.keyring
+  index_pool: pack.index
+  # doc blob tu bat ky ban sao nao tren pool replica (mac dinh true; EC luon doc qua primary)
+  balance_reads: true
+  max_ops: 256
+  op_timeout: 30s
+  inflight_op_bytes: 1073741824  # objecter_inflight_op_bytes (docs/DESIGN-rep3.md muc 11.9)
+rgw:
+  endpoint: http://ceph:8000
+  admin_access_key: DEVPACKGWREADER00001
+  cache_ttl: 60s
+  negative_cache_ttl: 10s
+limits:
+  max_object_size: 8388608     # object 3-4 MB nang 2-4 MB; 4 MiB (mac dinh) se tu choi object > 4 MiB
+  max_inflight_puts: 1024      # so PUT dong thoi (haproxy.cfg: maxconn moi server cung gia tri nay)
+  max_inflight_bytes: 1073741824   # RAM dem body PUT toi da 1 GiB, cap theo lop kich thuoc (internal/s3api/putbuf.go)
+blob:
+  batch_bytes: 4194304         # lo ghi 4 MiB (mac dinh cua code: 1 MiB); bench/run-prodlike-objects.sh doi dong nay khi quet
+  lanes: 16                     # so lan ghi (blob dang mo) moi bucket moi instance; bench/run-prodlike-objects.sh doi de thu 8/16
+  # Vong 1 (docs/DESIGN-rep3.md muc 8). bench/run-r1.sh doi 3 dong duoi day truoc moi o A/B/C/D.
+  lane_policy: pack          # pack (mac dinh cua code): don object vao lan thap nhat chua day; spread: lan it viec nhat (hanh vi cu)
+  pack_spill_bytes: 1          # nguong byte cho cua mot lan truoc khi tran sang lan ke tiep (0 = batch_bytes)
+  replica_align: 4096             # dem lo toi boi so nay tren pool replica (0 hoac luy thua 2 trong [4096, 1 MiB], vd 4096)
+# Che do ack: ssd (docs/DESIGN-rep3.md muc 11). Can pool pack.wal (replica 3, crush rule class ssd);
+# lenh tao pool xem bao cao vong 3. Bucket chi dung ack: ssd khi khai bao "ack: ssd" ben duoi.
+wal:
+  pool: pack.wal
+  flush_bytes: 2097152         # flush khi mot blob co 2 MiB cho (vong 7: 8 MiB -> 2 MiB, GET p99 G2 W2 ~70 ms thay vi ~100 ms)
+  flush_interval: 1s           # hoac khi du lieu cho lau nhat qua 1 s
+  max_pending_bytes: 536870912 # tran byte da ack chua flush moi gateway (vong 9: 256 -> 512 MiB, bu phan ngan sach dang giu trong loc release_smooth); vuot thi PUT xep hang FIFO
+  pending_wait: 30s            # PUT xep hang toi da 30 s truoc khi 503 (vong kin 256 ket noi W30 can ~8 s; docs/DESIGN-rep3.md muc 11.10)
+  lock_ttl: 30s                # khoa RADOS tren object WAL, gia han moi ttl/3
+  recover_interval: 30s        # quet wal.* de khoi phuc WAL cua gateway da chet
+  flush_max_bytes: 33554432    # moi lan ghi HDD toi da 32 MiB (mac dinh)
+  release_smooth: 4s           # vong 9: loc thong thap 4 s viec nha ngan sach khi co PUT cho; P1 W2 p99 ~900 -> ~290 ms, khong mat thong luong (docs/DESIGN-rep3.md muc 12)
+clock_skew: 15m
+buckets:
+  - bucket: obj-45d
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64   # stripe_unit 64 KiB (cau hinh khuyen nghi)
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    cutover: 2026-12-01T00:00:00Z
+  - bucket: obj-7d
+    retention_days: 7
+    window: hour
+    data_pool: pack.data.ec42
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: obj-45d-r3        # giong obj-45d nhung du lieu tren replica 3 (de so EC 4+2 va replica 3)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: obj-45d-trust     # giong obj-45d nhung tin key duy nhat (bo buoc doc index), de chon che do chong ghi de
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: trust
+  - bucket: obj-45d-r3s       # giong obj-45d-r3 nhung blob 16 MiB: thu giam do lech tai khi doc tren replica 3
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: obj-45d-s         # giong obj-45d (EC 4+2) nhung blob 16 MiB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: obj-45d-b         # giong obj-45d (EC 4+2, blob 64 MiB), ghi sau khi nang bluestore_max_blob_size_hdd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: obj-10m           # do so object RADOS va dung luong index cho 10 trieu object (tools/packbench)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: obj-45d-su        # cau hinh khuyen nghi cho bucket EC moi: pool stripe_unit 64 KiB (docs/RESULTS.md)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: obj-big-su        # tai source that (object 2-4 MB), EC 4+2 stripe_unit 64 KiB (docs/REPORT-prodlike.md)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.ec42su64
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+  - bucket: obj-big-r3        # tai source that (object 2-4 MB), replica 3, blob 16 MiB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  # object 200-267 KB / 5 s / 30 s tren replica 3 (docs/REPORT-prodlike.md muc 11, bench/run-prodlike-objects.sh)
+  - bucket: obj-w2-r3        # object 200-267 KB, 130-270 KB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: obj-w5-r3        # object 500-667 KB, 330-670 KB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: obj-w30-r3       # object 3-4 MB, 2-4 MB
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+  - bucket: obj-w30-r3b64    # object 3-4 MB, blob 64 MiB (so voi 16 MiB)
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 64
+  # Giong obj-*-r3 nhung ack sau khi du lieu commit tren SSD (WAL), ghi xuong HDD sau (docs/DESIGN-rep3.md muc 11)
+  - bucket: obj-w2-ssd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+    ack: ssd
+  - bucket: obj-w5-ssd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+    ack: ssd
+  - bucket: obj-w30-ssd
+    retention_days: 45
+    window: day
+    data_pool: pack.data.rep3
+    key_pattern: "{source}/{yyyymmddhhmmss}/{rest}"
+    dedupe: check
+    max_blob_mib: 16
+    ack: ssd

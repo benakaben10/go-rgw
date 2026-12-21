@@ -1,0 +1,1 @@
+{"label":"sm500-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.348277973,"ok":27758,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":459.96341457197855,"mb_per_s":107.31632803006477,"p50_ms":119.425,"p90_ms":252.299,"p95_ms":311.401,"p99_ms":478.935,"p999_ms":958.149,"max_ms":1341.842}

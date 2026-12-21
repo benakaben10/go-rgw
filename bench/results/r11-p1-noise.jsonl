@@ -1,0 +1,3 @@
+{"tag": "p1-SC-W2-r1", "noisy": 0, "load_start": 4.39, "gate_wait_s": 20, "load_end": 23.03, "load_max": 23.03, "load_mean": 16.568571428571428, "host_busy_cores": 9.22, "my_cores": 6.03, "ext_cores": 3.19, "retry": 0}
+{"tag": "p1-RGW-W2-r2", "noisy": 0, "load_start": 3.87, "gate_wait_s": 60, "load_end": 25.1, "load_max": 26.61, "load_mean": 19.217857142857145, "host_busy_cores": 7.09, "my_cores": 3.93, "ext_cores": 3.16, "retry": 0}
+{"tag": "p1-SC-W2-r3", "noisy": 0, "load_start": 3.98, "gate_wait_s": 60, "load_end": 28.26, "load_max": 28.26, "load_mean": 20.72, "host_busy_cores": 9.27, "my_cores": 5.98, "ext_cores": 3.29, "retry": 0}

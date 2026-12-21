@@ -1,0 +1,1 @@
+{"label":"sm250-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.266469018,"ok":25935,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":430.33880070614225,"mb_per_s":100.57209862734288,"p50_ms":113.055,"p90_ms":306.227,"p95_ms":392.965,"p99_ms":641.766,"p999_ms":1129.665,"max_ms":1378.413}

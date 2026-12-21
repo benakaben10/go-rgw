@@ -1,0 +1,1 @@
+{"tag": "L2-SC-W2", "noisy": 0, "load_start": 5.97, "gate_wait_s": 10, "load_end": 18.3, "load_max": 19.2, "load_mean": 14.349523809523808, "host_busy_cores": 6.71, "my_cores": 3.6, "ext_cores": 3.11, "retry": 0}

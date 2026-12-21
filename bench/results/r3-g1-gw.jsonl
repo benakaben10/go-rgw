@@ -1,0 +1,6 @@
+{"tag": "g1-G3-W2-r1", "instances": 3, "requests": {"get:200": 20000}, "rados_ops": {"omap_get:ok": 20000, "read:ok": 20000}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-G3-W2-r2", "instances": 3, "requests": {"get:200": 20000}, "rados_ops": {"omap_get:ok": 20000, "read:ok": 20000}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-G3-W5-r1", "instances": 3, "requests": {"get:200": 10000}, "rados_ops": {"omap_get:ok": 10000, "read:ok": 10000}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-G3-W5-r2", "instances": 3, "requests": {"get:200": 10000}, "rados_ops": {"omap_get:ok": 10000, "read:ok": 10000}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-G3-W30-r1", "instances": 3, "requests": {"get:200": 2000}, "rados_ops": {"omap_get:ok": 2000, "read:ok": 2000}, "put_503": 0, "hwm_mib": []}
+{"tag": "g1-G3-W30-r2", "instances": 3, "requests": {"get:200": 2000}, "rados_ops": {"omap_get:ok": 2000, "read:ok": 2000}, "put_503": 0, "hwm_mib": []}

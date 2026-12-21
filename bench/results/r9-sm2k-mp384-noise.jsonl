@@ -1,0 +1,1 @@
+{"tag": "sm2k-mp384-S3-W2-x", "noisy": 0, "load_start": 4.87, "gate_wait_s": 30, "load_end": 32.65, "load_max": 32.65, "load_mean": 20.97846153846154, "host_busy_cores": 8.85, "my_cores": 5.36, "ext_cores": 3.49, "retry": 0}

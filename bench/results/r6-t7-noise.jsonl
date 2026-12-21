@@ -1,0 +1,1 @@
+{"tag": "t7-S3-W2-x", "noisy": 0, "load_start": 3.88, "gate_wait_s": 10, "load_end": 20.4, "load_max": 20.52, "load_mean": 14.784615384615384, "host_busy_cores": 7.78, "my_cores": 4.62, "ext_cores": 3.16, "retry": 0}

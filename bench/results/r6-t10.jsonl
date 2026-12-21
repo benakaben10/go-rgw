@@ -1,0 +1,1 @@
+{"label":"t10-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.402944299,"ok":20697,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":342.64885992225794,"mb_per_s":79.98239278014769,"p50_ms":170.703,"p90_ms":411.792,"p95_ms":413.026,"p99_ms":416.275,"p999_ms":424.169,"max_ms":431.034}

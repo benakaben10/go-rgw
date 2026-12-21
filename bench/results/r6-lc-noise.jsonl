@@ -1,0 +1,1 @@
+{"tag": "L2-S3-W2-w3", "noisy": 0, "load_start": 5.76, "gate_wait_s": 50, "load_end": 13.3, "load_max": 18.73, "load_mean": 11.423582089552239, "host_busy_cores": 5.92, "my_cores": 4.02, "ext_cores": 1.9, "retry": 0}

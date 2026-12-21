@@ -1,0 +1,1 @@
+{"tag": "fp4m8-S3-W2-x", "noisy": 0, "load_start": 3.21, "gate_wait_s": 30, "load_end": 24.42, "load_max": 25.5, "load_mean": 16.46846153846154, "host_busy_cores": 8.17, "my_cores": 4.85, "ext_cores": 3.32, "retry": 0}

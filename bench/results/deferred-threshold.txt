@@ -1,0 +1,81 @@
+bluestore_prefer_deferred_size_hdd: A = 65536 (default) vs B = 1048576, PUT 100 KB, c=64, 60 s
+Date 2026-12-15, Ceph 19.2.7 dev cluster. Script bench/run-deferred-threshold.sh, analysis bench/deferred-threshold.py.
+Order: round 1 A-gw, A-rgw, B-gw, B-rgw; round 2 same order. Mode set via `ceph config set/rm osd ...`, then waited
+until `ceph config show osd.0..5` reported the value (takes 1-2 polls of 2 s). Restored with `ceph config rm` at the end
+(trap); verified osd.0-5 = 65536 and nothing left in `ceph config dump`.
+packgw ran with 3 replicas behind haproxy (the state found; not rescaled), RGW 1 daemon.
+
+Measurement sources:
+- client op/s, p50/p99: s3bench (bench/results/deferred-threshold.jsonl, labels rN-MODE-target)
+- BlueStore counters, osd.0-5 summed, `ceph tell osd.N perf dump` before the run and after the 30 s settle:
+  Ceph 19.2.7 has no `deferred_write_ops/deferred_write_bytes`; used submitted_deferred_writes /
+  submitted_deferred_write_bytes (issued_deferred_* also exist, same magnitude). write_big_deferred stayed 0
+  in all runs even when everything was deferred (this counter is not bumped in this path), so it is useless here.
+- WAL to NVMe: bluefs bytes_written_wal; also raw bytes written to the block.db loop devices (/sys/block/*/stat)
+- bytes/IOs actually written to HDD: /sys/block/<top loop of /dev/gorgw-hddN>/stat (write sectors/IOs), host side
+- commit latency: txc_commit_lat delta (avg per OSD, then mean / worst), osd op_w_latency delta, and
+  `ceph osd perf` sampled every 5 s during the run (osd.0-5, non-zero samples; avg and max of commit_latency_ms)
+- First attempt aborted before mode B (config readback raced propagation); its r1-A results were discarded and
+  everything was rerun with a wait-for-propagation step.
+
+Per-run deltas, HDD OSDs 0-5 summed (pre snapshot before run, post snapshot after 30 s settle)
+
+r1-A-gw-ec: 332.8 op/s p50=187ms p99=302ms ok=20024 err=0
+  deferred(submitted): 0 ops 0 MiB | write_big 49650 ops 4495 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 291 MiB | block.db device written 353 MiB | HDD device written 4495 MiB in 79794 IOs (avg 58 KiB/IO)
+  txc_commit_lat avg over OSDs 67.3 ms (worst OSD 68.5) | op_w_latency avg 82.4 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 67.0 max 73 (65 samples)
+
+r1-A-rgw-ec: 114.3 op/s p50=541ms p99=1047ms ok=6887 err=0
+  deferred(submitted): 40536 ops 1130 MiB | write_big 41322 ops 1130 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 1318 MiB | block.db device written 1374 MiB | HDD device written 1130 MiB in 41266 IOs (avg 28 KiB/IO)
+  txc_commit_lat avg over OSDs 56.8 ms (worst OSD 59.3) | op_w_latency avg 94.0 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 56.3 max 87 (66 samples)
+
+r1-B-gw-ec: 264.5 op/s p50=221ms p99=501ms ok=15972 err=0
+  deferred(submitted): 35932 ops 3567 MiB | write_big 38064 ops 3567 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 3790 MiB | block.db device written 3882 MiB | HDD device written 3567 MiB in 36705 IOs (avg 100 KiB/IO)
+  txc_commit_lat avg over OSDs 77.3 ms (worst OSD 79.7) | op_w_latency avg 108.4 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 76.7 max 88 (64 samples)
+
+r1-B-rgw-ec: 113.4 op/s p50=548ms p99=1055ms ok=6837 err=0
+  deferred(submitted): 40340 ops 1122 MiB | write_big 41022 ops 1122 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 1309 MiB | block.db device written 1396 MiB | HDD device written 1122 MiB in 41052 IOs (avg 28 KiB/IO)
+  txc_commit_lat avg over OSDs 56.6 ms (worst OSD 58.9) | op_w_latency avg 90.3 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 56.7 max 78 (66 samples)
+
+r2-A-gw-ec: 336.2 op/s p50=185ms p99=303ms ok=20230 err=0
+  deferred(submitted): 0 ops 0 MiB | write_big 50388 ops 4560 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 296 MiB | block.db device written 345 MiB | HDD device written 4560 MiB in 80803 IOs (avg 58 KiB/IO)
+  txc_commit_lat avg over OSDs 66.1 ms (worst OSD 69.2) | op_w_latency avg 80.6 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 65.8 max 78 (64 samples)
+
+r2-A-rgw-ec: 118.4 op/s p50=529ms p99=1021ms ok=7158 err=0
+  deferred(submitted): 42096 ops 1174 MiB | write_big 42948 ops 1174 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 1373 MiB | block.db device written 1438 MiB | HDD device written 1174 MiB in 42884 IOs (avg 28 KiB/IO)
+  txc_commit_lat avg over OSDs 50.0 ms (worst OSD 51.6) | op_w_latency avg 76.9 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 49.7 max 63 (66 samples)
+
+r2-B-gw-ec: 274.6 op/s p50=218ms p99=457ms ok=16537 err=0
+  deferred(submitted): 38634 ops 3683 MiB | write_big 39072 ops 3683 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 3924 MiB | block.db device written 4048 MiB | HDD device written 3683 MiB in 39478 IOs (avg 96 KiB/IO)
+  txc_commit_lat avg over OSDs 75.4 ms (worst OSD 79.7) | op_w_latency avg 104.6 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 74.8 max 90 (66 samples)
+
+r2-B-rgw-ec: 117.8 op/s p50=523ms p99=985ms ok=7101 err=0
+  deferred(submitted): 41808 ops 1165 MiB | write_big 42606 ops 1165 MiB (write_big_deferred 0) | write_small 0 ops 0.0 MiB
+  bluefs bytes_written_wal 1362 MiB | block.db device written 1429 MiB | HDD device written 1165 MiB in 42604 IOs (avg 28 KiB/IO)
+  txc_commit_lat avg over OSDs 50.7 ms (worst OSD 52.4) | op_w_latency avg 76.3 ms | ceph osd perf commit_latency_ms (osd.0-5, non-zero 5 s samples) avg 49.7 max 65 (63 samples)
+
+Mean of 2 runs per cell (MiB summed over osd.0-5, per run):
+                  op/s   p50   p99   deferred  WAL(bluefs)  HDD written  HDD IOs  HDD IO/obj  txc_commit avg  osd perf commit avg/max
+gw  A (64 KiB)     335   186   303        0        294        4527      80298     3.99         66.7 ms        66 / 78 ms
+gw  B (1 MiB)      270   219   479     3625       3857        3625      38092     2.34         76.4 ms        76 / 90 ms
+rgw A (64 KiB)     116   535  1034     1152       1345        1152      42075     5.99         53.4 ms        53 / 87 ms
+rgw B (1 MiB)      116   535  1020     1143       1335        1143      41828     6.00         53.7 ms        53 / 78 ms
+Run-to-run spread: gw A 333/336 op/s, gw B 264/275, rgw A 114/118, rgw B 113/118; gw p99 A 302/303, B 501/457.
+Note: HDD written in A (4527 MiB) > B (3625 MiB) mostly because A completed 25% more PUTs; per object both ~229 KiB.
+
+Conclusions:
+- Gateway: raising the threshold to 1 MiB makes all ~256 KiB EC shard writes deferred (WAL bytes x13, ~240 KiB of
+  WAL per object vs 15 KiB). HDD IOs per object drop from 4.0 to 2.3 (avg HDD IO 58 KiB -> ~98 KiB, deferred
+  flush merges), but client throughput drops ~19% (335 -> 270 op/s), p50 +18%, p99 +58% (303 -> 479 ms), and
+  OSD commit latency rises ~10 ms. Every byte is written twice (NVMe WAL, then HDD), so the kv-sync/WAL path
+  becomes the bottleneck instead of the HDD. On this emulated HDD (iocost charges sequential appends cheaply) the
+  direct 256 KiB writes are not the limit, so deferring only adds cost.
+- RGW: no change (within noise) - its ~28 KiB shard writes were already deferred at 64 KiB.
+- Recommendation: keep the default 64 KiB for the gateway pool OSDs. Revisit only on real HDDs if direct
+  writes show HDD seek saturation; the doubled NVMe WAL traffic (~64 MB/s across 6 DB devices here) must be budgeted.

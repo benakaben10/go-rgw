@@ -1,0 +1,1 @@
+{"tag": "t8-S3-W2-r1", "instances": 3, "requests": {"get:200": 3030, "put:200": 26962}, "rados_ops": {"lock:busy": 1008, "lock:ok": 1356, "omap_get:ok": 29998, "omap_set:ok": 619, "omap_set_if:error": 6, "omap_set_if:ok": 26962, "read:ok": 3030, "remove:ok": 380, "stat:error": 7, "stat:ok": 1008, "write_at:ok": 29958}, "put_503": 0, "hwm_mib": []}

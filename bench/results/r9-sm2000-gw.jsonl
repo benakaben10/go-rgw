@@ -1,0 +1,1 @@
+{"tag": "sm2000-S3-W2-x", "instances": 3, "requests": {"put:200": 26716}, "rados_ops": {"alignment:ok": 3, "lock:busy": 666, "lock:ok": 886, "omap_get:error": 1029, "omap_get:ok": 27149, "omap_set:ok": 3749, "omap_set_if:error": 1462, "omap_set_if:ok": 26716, "remove:ok": 353, "stat:error": 12, "stat:ok": 666, "write_at:ok": 28181}, "put_503": 0, "hwm_mib": []}

@@ -1,0 +1,6 @@
+{"tag": "p4-S3-W2-80", "noisy": 0, "load_start": 2.87, "gate_wait_s": 0, "load_end": 8.95, "load_max": 13.24, "load_mean": 9.006885245901639, "host_busy_cores": 5.87, "my_cores": 4.0, "ext_cores": 1.86, "retry": 0}
+{"tag": "p4-RGW-W2-80", "noisy": 0, "load_start": 2.84, "gate_wait_s": 60, "load_end": 28.42, "load_max": 29.58, "load_mean": 21.905245901639343, "host_busy_cores": 6.29, "my_cores": 4.3, "ext_cores": 1.99, "retry": 0}
+{"tag": "p4-S3-W5-80", "noisy": 0, "load_start": 2.14, "gate_wait_s": 60, "load_end": 15.09, "load_max": 19.37, "load_mean": 12.410655737704918, "host_busy_cores": 5.32, "my_cores": 3.39, "ext_cores": 1.93, "retry": 0}
+{"tag": "p4-S3-W30-80", "noisy": 0, "load_start": 5.63, "gate_wait_s": 60, "load_end": 12.14, "load_max": 17.2, "load_mean": 11.247704918032786, "host_busy_cores": 4.51, "my_cores": 2.56, "ext_cores": 1.94, "retry": 0}
+{"tag": "p4-S3-WMIX-80", "noisy": 0, "load_start": 1.89, "gate_wait_s": 60, "load_end": 13.47, "load_max": 17.09, "load_mean": 12.718360655737706, "host_busy_cores": 5.41, "my_cores": 3.47, "ext_cores": 1.94, "retry": 0}
+{"tag": "p4-RGW-WMIX-80", "noisy": 0, "load_start": 1.37, "gate_wait_s": 61, "load_end": 23.6, "load_max": 27.05, "load_mean": 21.912786885245904, "host_busy_cores": 5.45, "my_cores": 3.56, "ext_cores": 1.89, "retry": 0}

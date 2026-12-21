@@ -1,0 +1,2 @@
+{"tag": "base-S3-W2-80", "noisy": 0, "load_start": 3.12, "gate_wait_s": 0, "load_end": 11.37, "load_max": 14.4, "load_mean": 10.013783783783783, "host_busy_cores": 5.62, "my_cores": 3.6, "ext_cores": 2.02, "retry": 0}
+{"tag": "base-RGW-W2-80", "noisy": 0, "load_start": 3.96, "gate_wait_s": 60, "load_end": 25.23, "load_max": 25.23, "load_mean": 18.074054054054056, "host_busy_cores": 6.02, "my_cores": 3.9, "ext_cores": 2.12, "retry": 0}

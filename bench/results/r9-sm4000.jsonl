@@ -1,0 +1,1 @@
+{"label":"sm4000-S3-W2-x","mode":"put","bucket":"obj-w2-ssd","size":200000,"concurrency":64,"seconds":60.185538298,"ok":24368,"errors":0,"errors_503":0,"max_size":267000,"ops_per_s":404.8813168264005,"mb_per_s":94.637585291636,"p50_ms":164.676,"p90_ms":206.938,"p95_ms":221.615,"p99_ms":250.954,"p999_ms":1569.602,"max_ms":1821.357}

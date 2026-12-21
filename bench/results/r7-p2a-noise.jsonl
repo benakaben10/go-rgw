@@ -1,0 +1,2 @@
+{"tag": "p2a-S3-W2-1", "noisy": 0, "load_start": 2.14, "gate_wait_s": 0, "load_end": 19.24, "load_max": 19.78, "load_mean": 15.539285714285715, "host_busy_cores": 6.66, "my_cores": 4.37, "ext_cores": 2.28, "retry": 0}
+{"tag": "p2a-S3-W2-2", "noisy": 0, "load_start": 4.21, "gate_wait_s": 60, "load_end": 18.16, "load_max": 18.16, "load_mean": 11.600769230769231, "host_busy_cores": 7.81, "my_cores": 5.57, "ext_cores": 2.24, "retry": 0}

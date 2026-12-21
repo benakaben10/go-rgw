@@ -1,0 +1,5 @@
+ghi xong: allocated=5120225280 used=5040771072 count=400
+rados rm xong sau 4.26 s
+count==0 luc: 0.05
+bluestore allocated ve day luc: 0.05
+ceph df used ve day luc: 5.44

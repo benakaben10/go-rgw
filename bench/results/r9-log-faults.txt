@@ -1,0 +1,38 @@
+noscrub is set
+nodeep-scrub is set
+[15:39:04] ######## kv
+[15:39:04] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+[15:39:06] free host: 93G
+[15:39:07] f-kill1: nan nhan go-rgw-packgw-2 (3cad0e4311a3) osd=6; ghi 256 ket noi, 70s
+[15:39:28] SIGKILL go-rgw-packgw-2
+do tre ms: PUT p50=500 p99=1330; GET ngay p50=0 p99=0 (n=0)
+put: ok=39028 fail=172 slowdown=0 getnow_bad=0 trong 79.0s
+[15:40:27] cho 40 s roi khoi dong lai go-rgw-packgw-2
+[15:41:28] pg: 306 pgs: 306 active+clean; 8.7 GiB data, 29 GiB used, 346 GiB / 375 GiB avail; 2.7 KiB/s rd, 0 B/s wr, 5 op/s; osd up/total: 9 9
+[15:41:28] cho flush het (toi da 4 phut)
+[15:46:05] object wal.* con lai: 32
+[15:46:05] GET lai tat ca key 200
+39028 /tmp/ok-f-kill1
+verify: tong=39028 dung=39028 mat=0 sai=0 loi_khac=0
+[15:47:07] wal.* truoc khi tat em gateway (blob dang mo): 32
+[15:47:38] wal.* MO COI sau khi tat em 3 gateway: 0
+noscrub is unset
+nodeep-scrub is unset
+[15:50:43] free host: 92G
+[15:50:44] f-stop1: nan nhan go-rgw-packgw-2 (3cad0e4311a3) osd=6; ghi 256 ket noi, 150s
+[15:51:05] SIGSTOP go-rgw-packgw-2
+[15:52:35] SIGCONT go-rgw-packgw-2
+do tre ms: PUT p50=534 p99=1041; GET ngay p50=0 p99=0 (n=0)
+put: ok=76500 fail=86 slowdown=0 getnow_bad=0 trong 162.4s
+[15:53:28] pg: 306 pgs: 306 active+clean; 17 GiB data, 55 GiB used, 320 GiB / 375 GiB avail; 418 KiB/s rd, 157 MiB/s wr, 1.09k op/s; osd up/total: 9 9
+[15:53:28] cho flush het (toi da 4 phut)
+[15:58:13] object wal.* con lai: 48
+[15:58:13] GET lai tat ca key 200
+76500 /tmp/ok-f-stop1
+verify: tong=76500 dung=76500 mat=0 sai=0 loi_khac=0
+[16:00:13] wal.* truoc khi tat em gateway (blob dang mo): 48
+[16:00:44] wal.* MO COI sau khi tat em 3 gateway: 0
+noscrub is unset
+nodeep-scrub is unset

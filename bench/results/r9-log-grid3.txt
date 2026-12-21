@@ -1,0 +1,22 @@
+noscrub is set
+nodeep-scrub is set
+[09:49:41] ######## kv
+[09:50:07] cau hinh: wal.release_smooth=del wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.release_smooth=2s
+[09:50:07] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+sm2000-S3-W2-x ops 443.9 p50 145 p99 371 p999 1097 max 1548 err 0 0
+HIST sm2000 _wal_gate_wait_ms        n=   26716 mean=    129.3 p50<=250 p99<=500 max<=2000
+HIST sm2000 _wal_flush_write_ms      n=    1501 mean=   3236.8 p50<=5000 p99<=+Inf max<=+Inf
+HIST sm2000 _wal_flush_write_kib     n=    1501 mean=   4098.1 p50<=4096 p99<=16384 max<=16384
+noscrub is set
+nodeep-scrub is set
+[09:54:37] ######## kv
+[09:55:03] cau hinh: wal.release_smooth=del wal.flush_parallel=del wal.flush_max_bytes=33554432 wal.max_pending_bytes=268435456 wal.flush_bytes=2097152 wal.release_smooth=4s
+[09:55:03] xong: kv
+noscrub is unset
+nodeep-scrub is unset
+sm4000-S3-W2-x ops 404.9 p50 165 p99 251 p999 1570 max 1821 err 0 0
+HIST sm4000 _wal_gate_wait_ms        n=   24368 mean=    142.7 p50<=250 p99<=250 max<=2000
+HIST sm4000 _wal_flush_write_ms      n=    1642 mean=   2594.3 p50<=5000 p99<=+Inf max<=+Inf
+HIST sm4000 _wal_flush_write_kib     n=    1642 mean=   3418.3 p50<=4096 p99<=16384 max<=16384

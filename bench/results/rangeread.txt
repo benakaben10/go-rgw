@@ -1,0 +1,2 @@
+source=obj-00103 ngay=20261212 prefix="19": 1040 entry (doc index 15.184ms), 1040 lan doc blob sau khi gop, 1040 object, 4.7 MB, crc sai 0, tong 6.684s (0.7 MB/s)
+source=obj-00512 ngay=20261212 prefix="19": 1040 entry (doc index 15.999ms), 1040 lan doc blob sau khi gop, 1040 object, 4.8 MB, crc sai 0, tong 6.676s (0.7 MB/s)

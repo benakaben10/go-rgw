@@ -1,0 +1,1 @@
+{"tag": "t9-S3-W2-x", "noisy": 0, "load_start": 5.42, "gate_wait_s": 80, "load_end": 23.34, "load_max": 23.63, "load_mean": 17.007692307692306, "host_busy_cores": 7.25, "my_cores": 4.68, "ext_cores": 2.57, "retry": 0}

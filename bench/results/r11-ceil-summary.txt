@@ -1,0 +1,4 @@
+ceil-16M-t16: tong 124.234 MB/s; ben (giay 6-25) 123.2 MB/s (logic); ghi vat ly ~370 MB/s; tre tb 1.99183 s HDD util tb(khac 0)=69%
+ceil-16M-t32: tong 124.127 MB/s; ben (giay 6-25) 120.8 MB/s (logic); ghi vat ly ~362 MB/s; tre tb 3.80868 s HDD util tb(khac 0)=68%
+ceil-4M-t16: tong 66.0353 MB/s; ben (giay 6-25) 66.6 MB/s (logic); ghi vat ly ~200 MB/s; tre tb 0.960999 s HDD util tb(khac 0)=73%
+ceil-4M-t32: tong 63.2694 MB/s; ben (giay 6-26) 67.0 MB/s (logic); ghi vat ly ~201 MB/s; tre tb 1.938 s HDD util tb(khac 0)=72%
